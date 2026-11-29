@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">ڈیلی حساب</string>
+    <string name="tagline">ہر روپیہ۔ ہر ذمہ داری۔ ایک جگہ۔</string>
+    <string name="available_balance">دستیاب رقم</string>
+    <string name="monthly_expenses">ماہانہ اخراجات</string>
+    <string name="monthly_income">ماہانہ آمدنی</string>
+    <string name="nav_dashboard">ہوم</string>
+    <string name="nav_accounts">اکاؤنٹس</string>
+    <string name="nav_ledger">کھاتہ</string>
+    <string name="nav_responsibilities">حساب</string>
+    <string name="nav_more">مزید</string>
+    <string name="add_income">آمدنی درج کریں</string>
+    <string name="add_expense">خرچ درج کریں</string>
+    <string name="transfer">رقم منتقلی</string>
+    <string name="adjust_balance">بیلنس ایڈجسٹ</string>
+    <string name="loans">قرضے</string>
+    <string name="custody">امانت</string>
+    <string name="savings_goals">بچت کے اہداف</string>
+    <string name="budgets">بجٹ</string>
+    <string name="reports">رپورٹس</string>
+    <string name="reminders">یاد دہانیاں</string>
+    <string name="settings">ترتیبات</string>
+    <string name="backup_restore">بیک اپ اور بحالی</string>
+</resources>

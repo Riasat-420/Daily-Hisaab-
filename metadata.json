@@ -1,0 +1,6 @@
+{
+  "name": "Daily Hisab",
+  "description": "Offline-first bilingual English & Urdu personal finance app with double-entry ledger, accounts, loans, custody (amanat), savings goals, budgets, reminders, and local encrypted backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
