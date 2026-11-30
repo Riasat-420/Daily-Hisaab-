@@ -47,8 +47,9 @@ fun HisabCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     val border = BorderStroke(1.dp, borderColor)
+    val elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
     if (onClick != null) {
         Card(
             onClick = onClick,
@@ -56,7 +57,7 @@ fun HisabCard(
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
             border = border,
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            elevation = elevation
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }
@@ -66,7 +67,7 @@ fun HisabCard(
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
             border = border,
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            elevation = elevation
         ) {
             Column(modifier = Modifier.padding(contentPadding), content = content)
         }

@@ -18,7 +18,7 @@ private val Context.hisabDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class UserPrefsState(
     val languageCode: String = "en",
-    val themeMode: String = "SYSTEM",
+    val themeMode: String = "LIGHT",
     val currencyCode: String = "PKR",
     val onboardingCompleted: Boolean = false,
     val pinEnabled: Boolean = false,
@@ -45,7 +45,7 @@ class AppPreferences(private val context: Context) {
     val prefsFlow: Flow<UserPrefsState> = context.hisabDataStore.data.map { prefs ->
         UserPrefsState(
             languageCode = prefs[Keys.LANGUAGE] ?: "en",
-            themeMode = prefs[Keys.THEME] ?: "SYSTEM",
+            themeMode = prefs[Keys.THEME] ?: "LIGHT",
             currencyCode = prefs[Keys.CURRENCY] ?: "PKR",
             onboardingCompleted = prefs[Keys.ONBOARDING_DONE] ?: false,
             pinEnabled = prefs[Keys.PIN_ENABLED] ?: false,

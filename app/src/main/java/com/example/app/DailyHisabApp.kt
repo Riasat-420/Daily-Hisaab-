@@ -25,11 +25,14 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -516,33 +519,43 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                 },
                 bottomBar = {
                     if (!useNavRail) {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 2.dp
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        currentTab = tab
-                                        if (tab != MainTab.ACCOUNTS) selectedAccountId = null
-                                        if (tab != MainTab.MORE) moreSubScreen = MoreSubScreen.HUB
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tabLabels[tab]
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tabLabels[tab].orEmpty(),
-                                            maxLines = 1
-                                        )
-                                    },
-                                    modifier = Modifier.testTag(tab.tag)
-                                )
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp
+                            ) {
+                                MainTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = {
+                                            currentTab = tab
+                                            if (tab != MainTab.ACCOUNTS) selectedAccountId = null
+                                            if (tab != MainTab.MORE) moreSubScreen = MoreSubScreen.HUB
+                                        },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tabLabels[tab]
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = tabLabels[tab].orEmpty(),
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurface
+                                        ),
+                                        modifier = Modifier.testTag(tab.tag)
+                                    )
+                                }
                             }
                         }
                     }

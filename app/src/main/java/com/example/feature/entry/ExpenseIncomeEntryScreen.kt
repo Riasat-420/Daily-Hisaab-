@@ -315,10 +315,10 @@ fun ExpenseIncomeEntryScreen(
                                     }
                                 }
                             },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(999.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = accentColor,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                contentColor = androidx.compose.ui.graphics.Color.White
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -358,8 +358,9 @@ fun ExpenseIncomeEntryScreen(
             ) {
                 // 1. Segmented Expense / Income Switcher
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -516,7 +517,7 @@ fun ExpenseIncomeEntryScreen(
                                         }
                                         errorText = null
                                     },
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .weight(1f)
@@ -656,6 +657,7 @@ fun ExpenseIncomeEntryScreen(
                                     selectedCategoryId = cat.id
                                     errorText = null
                                 },
+                                shape = RoundedCornerShape(999.dp),
                                 leadingIcon = {
                                     Icon(
                                         imageVector = categoryIconFor(cat.id),
@@ -665,10 +667,12 @@ fun ExpenseIncomeEntryScreen(
                                 },
                                 label = { Text(localizedCategoryName(cat.id, cat.name)) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accentContainer,
-                                    selectedLabelColor = accentColor,
-                                    selectedLeadingIconColor = accentColor
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    selectedContainerColor = accentColor,
+                                    selectedLabelColor = androidx.compose.ui.graphics.Color.White,
+                                    selectedLeadingIconColor = androidx.compose.ui.graphics.Color.White
                                 ),
+                                border = null,
                                 modifier = Modifier.testTag("entry_screen_category_${cat.id}")
                             )
                         }
@@ -897,18 +901,18 @@ private fun EntryTypeSegment(
     modifier: Modifier = Modifier
 ) {
     val bgColor by animateColorAsState(
-        targetValue = if (selected) activeContainer else androidx.compose.ui.graphics.Color.Transparent,
+        targetValue = if (selected) activeColor else androidx.compose.ui.graphics.Color.Transparent,
         label = "segBg"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = if (selected) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onSurface,
         label = "segContent"
     )
 
     Row(
         modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .height(46.dp)
+            .clip(RoundedCornerShape(999.dp))
             .background(bgColor)
             .clickable(onClick = onClick)
             .testTag(tag),

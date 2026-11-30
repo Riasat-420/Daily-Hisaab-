@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -8,11 +9,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
 private val DailyHisabLightScheme = lightColorScheme(
     primary = PrimaryGreen,
@@ -34,12 +38,12 @@ private val DailyHisabLightScheme = lightColorScheme(
     surfaceVariant = LightSurfaceVariant,
     onSurfaceVariant = TextSecondaryLight,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFAFBF9),
+    surfaceContainerLow = Color(0xFFFDFEFD),
     surfaceContainer = LightSurface,
-    surfaceContainerHigh = Color(0xFFEDF3EF),
-    surfaceContainerHighest = Color(0xFFE1EBE5),
+    surfaceContainerHigh = Color(0xFFF0F3EF),
+    surfaceContainerHighest = Color(0xFFE5ECE7),
     outline = LightOutline,
-    outlineVariant = Color(0xFFE2EAE5),
+    outlineVariant = Color(0xFFE3EAE5),
     error = ExpenseAccent,
     onError = Color.White,
     errorContainer = ExpenseSoftLight,
@@ -101,7 +105,7 @@ val LightExtendedColors = HisabExtendedColors(
     info = InfoSlate,
     infoContainer = InfoSoftLight,
     heroStart = PrimaryGreen,
-    heroEnd = Color(0xFF0F5535)
+    heroEnd = PrimaryGreenDeep
 )
 
 val DarkExtendedColors = HisabExtendedColors(
@@ -128,7 +132,7 @@ val DailyHisabShapes = Shapes(
 
 @Composable
 fun DailyHisabTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     isUrdu: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -136,6 +140,18 @@ fun DailyHisabTheme(
     val extendedColors = if (darkTheme) DarkExtendedColors else LightExtendedColors
     val layoutDirection = if (isUrdu) LayoutDirection.Rtl else LayoutDirection.Ltr
     val typography = buildAppTypography(isUrdu = isUrdu)
+    val view = LocalView.current
+
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides layoutDirection,

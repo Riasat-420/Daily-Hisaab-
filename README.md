@@ -16,20 +16,6 @@ Daily Hisab is an offline-first, bilingual (**English & Urdu**) personal finance
 
 ---
 
-## Download APK
-
-A ready-to-install Android debug APK is included in this repository:
-
-- **Direct APK file:** [`apk/DailyHisab-debug.apk`](apk/DailyHisab-debug.apk)
-
-### How to Install on Android
-1. Download [`apk/DailyHisab-debug.apk`](apk/DailyHisab-debug.apk) to your Android phone.
-2. Open the downloaded `.apk` file from your Files app or browser downloads.
-3. If prompted, enable **Install unknown apps** for your file manager or browser.
-4. Tap **Install** and launch **Daily Hisab**.
-
----
-
 ## Key Features
 
 - **Double-Entry Balanced Ledger:** Every income, expense, transfer, loan, custody event, and balance reconciliation posts balanced debit/credit legs. Entries are never silently deleted—reversals preserve full audit history.

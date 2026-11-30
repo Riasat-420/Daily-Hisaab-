@@ -177,14 +177,14 @@ fun HomeSearchAndFilterSection(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(999.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -203,6 +203,10 @@ fun HomeSearchAndFilterSection(
                             focusManager.clearFocus()
                             onClearAll()
                         },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
                         label = {
                             Text(
                                 text = strings.clearFiltersAction,
@@ -230,6 +234,7 @@ fun HomeSearchAndFilterSection(
                             if (isSelected) HomeSearchType.ALL else HomeSearchType.EXPENSE
                         )
                     },
+                    shape = RoundedCornerShape(999.dp),
                     label = {
                         Text(
                             text = strings.addExpense,
@@ -245,6 +250,7 @@ fun HomeSearchAndFilterSection(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
                         selectedContainerColor = ext.expenseContainer,
                         selectedLabelColor = ext.expense
                     ),
@@ -261,6 +267,7 @@ fun HomeSearchAndFilterSection(
                             if (isSelected) HomeSearchType.ALL else HomeSearchType.INCOME
                         )
                     },
+                    shape = RoundedCornerShape(999.dp),
                     label = {
                         Text(
                             text = strings.addIncome,
@@ -276,6 +283,7 @@ fun HomeSearchAndFilterSection(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
                         selectedContainerColor = ext.incomeContainer,
                         selectedLabelColor = ext.income
                     ),
@@ -294,6 +302,13 @@ fun HomeSearchAndFilterSection(
                     onClick = {
                         onSelectCategory(if (isSelected) null else category.id)
                     },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        selectedContainerColor = if (isIncomeCat) ext.incomeContainer else ext.expenseContainer,
+                        selectedLabelColor = accentColor,
+                        selectedLeadingIconColor = accentColor
+                    ),
                     label = {
                         Text(
                             text = catLabel,
