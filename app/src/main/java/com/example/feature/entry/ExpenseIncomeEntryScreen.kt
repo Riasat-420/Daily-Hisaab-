@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Home
@@ -119,6 +120,8 @@ import com.example.core.designsystem.localizedCategoryName
 import com.example.core.financialengine.AccountSummary
 import com.example.core.financialengine.ExpenseRequest
 import com.example.core.financialengine.IncomeRequest
+import com.example.core.financialengine.TransactionWithDetails
+import com.example.core.financialengine.UpdateCashflowTransactionRequest
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.LocalIsUrdu
 import com.example.core.localization.MoneyFormatter
@@ -137,13 +140,16 @@ enum class CashflowEntryType {
 fun ExpenseIncomeEntryScreen(
     initialType: CashflowEntryType = CashflowEntryType.EXPENSE,
     preselectedAccountId: String? = null,
+    editingTransaction: TransactionWithDetails? = null,
     accounts: List<AccountSummary>,
     categories: List<CategoryEntity>,
     onBack: () -> Unit,
     onCreateCategory: (name: String, type: String, onCreated: (CategoryEntity) -> Unit) -> Unit = { _, _, _ -> },
     onSaveReceiptUri: suspend (Uri) -> String? = { null },
     onSubmitIncome: (IncomeRequest) -> Unit,
-    onSubmitExpense: (ExpenseRequest) -> Unit
+    onSubmitExpense: (ExpenseRequest) -> Unit,
+    onUpdateTransaction: (UpdateCashflowTransactionRequest) -> Unit = {},
+    onDeleteTransaction: (String) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
@@ -152,24 +158,49 @@ fun ExpenseIncomeEntryScreen(
     val ext = LocalExtendedColors.current
     val scope = rememberCoroutineScope()
 
-    var entryType by remember { mutableStateOf(initialType) }
-    var selectedAccountId by remember {
-        mutableStateOf(preselectedAccountId ?: accounts.firstOrNull()?.account?.id.orEmpty())
+    val isEditMode = editingTransaction != null
+    val initialEditType = when (editingTransaction?.transaction?.type) {
+        "INCOME" -> CashflowEntryType.INCOME
+        "EXPENSE" -> CashflowEntryType.EXPENSE
+        else -> initialType
     }
-    var amountText by remember { mutableStateOf("") }
-    var selectedDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var descriptionText by remember { mutableStateOf("") }
-    var receiptLocalPath by remember { mutableStateOf<String?>(null) }
+    val initialEditAccountId = editingTransaction?.entries
+        ?.firstOrNull { !it.isSystemAccount }
+        ?.entry?.accountId
+        ?: preselectedAccountId
+        ?: accounts.firstOrNull()?.account?.id.orEmpty()
+    val initialEditAmountText = editingTransaction?.primaryAmountMinor?.let { minor ->
+        if (minor % 100L == 0L) (minor / 100L).toString()
+        else String.format(java.util.Locale.US, "%.2f", minor / 100.0)
+    }.orEmpty()
+
+    var entryType by remember(editingTransaction?.transaction?.id) { mutableStateOf(initialEditType) }
+    var selectedAccountId by remember(editingTransaction?.transaction?.id) {
+        mutableStateOf(initialEditAccountId)
+    }
+    var amountText by remember(editingTransaction?.transaction?.id) { mutableStateOf(initialEditAmountText) }
+    var selectedDateMillis by remember(editingTransaction?.transaction?.id) {
+        mutableLongStateOf(editingTransaction?.transaction?.transactionDate ?: System.currentTimeMillis())
+    }
+    var descriptionText by remember(editingTransaction?.transaction?.id) {
+        mutableStateOf(editingTransaction?.transaction?.description.orEmpty())
+    }
+    var receiptLocalPath by remember(editingTransaction?.transaction?.id) {
+        mutableStateOf<String?>(editingTransaction?.attachments?.firstOrNull()?.filePath)
+    }
     var showDatePicker by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val relevantCategories = remember(entryType, categories) {
         val target = if (entryType == CashflowEntryType.INCOME) "INCOME" else "EXPENSE"
         categories.filter { it.type == target }
     }
-    var selectedCategoryId by remember(entryType) {
-        mutableStateOf(relevantCategories.firstOrNull()?.id.orEmpty())
+    var selectedCategoryId by remember(editingTransaction?.transaction?.id, entryType) {
+        val preselected = editingTransaction?.transaction?.categoryId
+            ?.takeIf { id -> relevantCategories.any { it.id == id } }
+        mutableStateOf(preselected ?: relevantCategories.firstOrNull()?.id.orEmpty())
     }
     LaunchedEffect(entryType, relevantCategories) {
         if (relevantCategories.none { it.id == selectedCategoryId }) {
@@ -222,7 +253,12 @@ fun ExpenseIncomeEntryScreen(
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = if (isExpense) strings.newExpenseTitle else strings.newIncomeTitle,
+                            text = when {
+                                isEditMode && isExpense -> strings.editExpenseTitle
+                                isEditMode -> strings.editIncomeTitle
+                                isExpense -> strings.newExpenseTitle
+                                else -> strings.newIncomeTitle
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
@@ -244,6 +280,22 @@ fun ExpenseIncomeEntryScreen(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = strings.cancelAction
                         )
+                    }
+                },
+                actions = {
+                    if (isEditMode && editingTransaction != null) {
+                        IconButton(
+                            onClick = { showDeleteConfirm = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("entry_screen_delete_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = strings.deleteAction,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -289,6 +341,20 @@ fun ExpenseIncomeEntryScreen(
                                     selectedCategoryId.isEmpty() -> {
                                         errorText = strings.categoryRequiredError
                                     }
+                                    isEditMode && editingTransaction != null -> {
+                                        onUpdateTransaction(
+                                            UpdateCashflowTransactionRequest(
+                                                transactionId = editingTransaction.transaction.id,
+                                                type = if (isExpense) "EXPENSE" else "INCOME",
+                                                accountId = selectedAccountId,
+                                                categoryId = selectedCategoryId,
+                                                amountMinor = minor,
+                                                description = descriptionText.trim(),
+                                                transactionDate = selectedDateMillis,
+                                                receiptLocalPath = receiptLocalPath
+                                            )
+                                        )
+                                    }
                                     isExpense -> {
                                         onSubmitExpense(
                                             ExpenseRequest(
@@ -332,7 +398,12 @@ fun ExpenseIncomeEntryScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isExpense) strings.postExpenseAction else strings.postIncomeAction,
+                                text = when {
+                                    isEditMode && isExpense -> strings.updateExpenseAction
+                                    isEditMode -> strings.updateIncomeAction
+                                    isExpense -> strings.postExpenseAction
+                                    else -> strings.postIncomeAction
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -882,6 +953,34 @@ fun ExpenseIncomeEntryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddCategoryDialog = false }) {
+                    Text(strings.cancelAction)
+                }
+            }
+        )
+    }
+
+    if (showDeleteConfirm && editingTransaction != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text(strings.deleteEntryConfirmTitle) },
+            text = { Text(strings.deleteEntryConfirmBody) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteTransaction(editingTransaction.transaction.id)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("entry_screen_delete_confirm")
+                ) {
+                    Text(strings.deleteAction)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
                     Text(strings.cancelAction)
                 }
             }

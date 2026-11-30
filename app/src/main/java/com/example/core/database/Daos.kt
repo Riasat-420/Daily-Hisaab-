@@ -142,6 +142,12 @@ interface AccountDao {
 
     @Query("UPDATE accounts SET isArchived = :archived, updatedAt = :updatedAt, version = version + 1 WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM accounts WHERE id = :id AND isSystemAccount = 0")
+    suspend fun deleteAccountById(id: String)
+
+    @Query("DELETE FROM accounts WHERE isSystemAccount = 0")
+    suspend fun deleteAllUserAccounts()
 }
 
 @Dao
@@ -184,6 +190,30 @@ interface LedgerDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttachment(attachment: TransactionAttachmentEntity)
+
+    @Query("DELETE FROM transaction_attachments WHERE transactionId = :transactionId")
+    suspend fun deleteAttachmentsForTransaction(transactionId: String)
+
+    @Query("DELETE FROM ledger_entries WHERE transactionId = :transactionId")
+    suspend fun deleteLedgerEntriesForTransaction(transactionId: String)
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteTransactionById(id: String)
+
+    @Query("SELECT COUNT(*) FROM ledger_entries WHERE accountId = :accountId")
+    suspend fun countEntriesForAccount(accountId: String): Int
+
+    @Query("SELECT * FROM transactions WHERE reversedTransactionId = :originalId")
+    suspend fun getReversalsForTransaction(originalId: String): List<TransactionEntity>
+
+    @Query("DELETE FROM transaction_attachments")
+    suspend fun deleteAllAttachments()
+
+    @Query("DELETE FROM ledger_entries")
+    suspend fun deleteAllLedgerEntries()
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAllTransactions()
 }
 
 @Dao
@@ -214,6 +244,36 @@ interface LoanDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLoanPayment(payment: LoanPaymentEntity)
+
+    @Update
+    suspend fun updateLoanPayment(payment: LoanPaymentEntity)
+
+    @Query("SELECT * FROM loan_payments WHERE id = :paymentId LIMIT 1")
+    suspend fun getPaymentById(paymentId: String): LoanPaymentEntity?
+
+    @Query("SELECT * FROM loan_payments WHERE transactionId = :transactionId LIMIT 1")
+    suspend fun getPaymentByTransactionId(transactionId: String): LoanPaymentEntity?
+
+    @Query("DELETE FROM loan_payments WHERE id = :paymentId")
+    suspend fun deleteLoanPaymentById(paymentId: String)
+
+    @Query("DELETE FROM loan_payments WHERE loanId = :loanId")
+    suspend fun deletePaymentsForLoan(loanId: String)
+
+    @Query("DELETE FROM loans WHERE id = :loanId")
+    suspend fun deleteLoanById(loanId: String)
+
+    @Query("SELECT COUNT(*) FROM loans WHERE accountId = :accountId")
+    suspend fun countLoansForAccount(accountId: String): Int
+
+    @Query("SELECT COUNT(*) FROM loan_payments WHERE accountId = :accountId")
+    suspend fun countLoanPaymentsForAccount(accountId: String): Int
+
+    @Query("DELETE FROM loan_payments")
+    suspend fun deleteAllLoanPayments()
+
+    @Query("DELETE FROM loans")
+    suspend fun deleteAllLoans()
 }
 
 @Dao
@@ -241,6 +301,12 @@ interface CustodyDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustodyTransaction(tx: CustodyTransactionEntity)
+
+    @Query("DELETE FROM custody_transactions")
+    suspend fun deleteAllCustodyTransactions()
+
+    @Query("DELETE FROM custody_people")
+    suspend fun deleteAllCustodyPeople()
 }
 
 @Dao
@@ -286,6 +352,33 @@ interface SavingsBudgetDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBudgetPeriod(period: BudgetPeriodEntity)
+
+    @Query("SELECT * FROM savings_goals WHERE id = :goalId LIMIT 1")
+    suspend fun getSavingsGoalById(goalId: String): SavingsGoalEntity?
+
+    @Query("SELECT * FROM goal_allocations WHERE id = :allocationId LIMIT 1")
+    suspend fun getGoalAllocationById(allocationId: String): GoalAllocationEntity?
+
+    @Update
+    suspend fun updateGoalAllocation(allocation: GoalAllocationEntity)
+
+    @Query("DELETE FROM goal_allocations WHERE id = :allocationId")
+    suspend fun deleteGoalAllocationById(allocationId: String)
+
+    @Query("DELETE FROM goal_allocations WHERE goalId = :goalId")
+    suspend fun deleteGoalAllocationsForGoal(goalId: String)
+
+    @Query("SELECT * FROM budgets WHERE id = :budgetId LIMIT 1")
+    suspend fun getBudgetById(budgetId: String): BudgetEntity?
+
+    @Query("DELETE FROM goal_allocations")
+    suspend fun deleteAllGoalAllocations()
+
+    @Query("DELETE FROM savings_goals")
+    suspend fun deleteAllSavingsGoals()
+
+    @Query("DELETE FROM budgets")
+    suspend fun deleteAllBudgets()
 }
 
 @Dao
@@ -308,7 +401,7 @@ interface GovernanceDao {
     @Query("DELETE FROM reminders WHERE id = :id")
     suspend fun deleteReminder(id: String)
 
-    @Query("SELECT * FROM audit_logs ORDER BY createdAt DESC LIMIT 200")
+    @Query("SELECT * FROM audit_logs ORDER BY createdAt DESC LIMIT 500")
     fun observeAuditLogs(): Flow<List<AuditLogEntity>>
 
     @Query("SELECT * FROM audit_logs")
@@ -322,6 +415,12 @@ interface GovernanceDao {
 
     @Query("SELECT * FROM sync_queue")
     suspend fun getAllSyncQueue(): List<SyncQueueEntity>
+
+    @Query("SELECT * FROM sync_queue WHERE operation = 'DELETE' AND syncStatus != 'SYNCED' ORDER BY createdAt ASC")
+    suspend fun getPendingDeleteSyncEvents(): List<SyncQueueEntity>
+
+    @Query("UPDATE sync_queue SET syncStatus = 'SYNCED' WHERE id = :id")
+    suspend fun markSyncEventSynced(id: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSyncEvent(event: SyncQueueEntity)
@@ -358,4 +457,19 @@ interface GovernanceDao {
 
     @Query("DELETE FROM recurring_rules WHERE id = :id")
     suspend fun deleteRecurringRule(id: String)
+
+    @Query("DELETE FROM reminders")
+    suspend fun deleteAllReminders()
+
+    @Query("DELETE FROM recurring_rules")
+    suspend fun deleteAllRecurringRules()
+
+    @Query("DELETE FROM sync_queue")
+    suspend fun deleteAllSyncQueue()
+
+    @Query("DELETE FROM backup_records")
+    suspend fun deleteAllBackupRecords()
+
+    @Query("DELETE FROM audit_logs")
+    suspend fun deleteAllAuditLogs()
 }

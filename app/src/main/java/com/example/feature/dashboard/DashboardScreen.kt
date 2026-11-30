@@ -25,20 +25,28 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.database.CategoryEntity
-import com.example.core.database.ReminderEntity
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.HisabCard
 import com.example.core.designsystem.MoneyText
@@ -70,7 +77,7 @@ import com.example.core.financialengine.TransactionWithDetails
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.LocalIsUrdu
 import com.example.core.localization.MoneyFormatter
-import com.example.feature.entry.EntryMode
+import com.example.feature.entry.CashflowEntryType
 import com.example.ui.theme.LocalExtendedColors
 
 @Composable
@@ -80,14 +87,15 @@ fun DashboardScreen(
     totals: CurrencyTotals,
     accounts: List<AccountSummary>,
     recentTransactions: List<TransactionWithDetails>,
-    pendingReminders: List<ReminderEntity>,
     onToggleLanguage: () -> Unit,
-    onQuickAction: (EntryMode) -> Unit,
+    onAddCashflow: (CashflowEntryType) -> Unit,
+    onOpenLoans: () -> Unit,
+    onOpenGoals: () -> Unit,
     onAccountClick: (String) -> Unit,
     onSeeAllAccounts: () -> Unit,
-    onSeeAllLedger: () -> Unit,
-    onOpenCustody: () -> Unit,
-    onOpenReminders: () -> Unit,
+    onSeeAllExpenses: () -> Unit,
+    onEditTransaction: (TransactionWithDetails) -> Unit,
+    onDeleteTransaction: (String) -> Unit,
     onSelectCurrency: (String) -> Unit = {},
     categories: List<CategoryEntity> = emptyList()
 ) {
@@ -95,6 +103,7 @@ fun DashboardScreen(
     val isUrdu = LocalIsUrdu.current
     val ext = LocalExtendedColors.current
     var showAllTimeTotals by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<TransactionWithDetails?>(null) }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedSearchTypeName by rememberSaveable { mutableStateOf(HomeSearchType.ALL.name) }
@@ -228,7 +237,12 @@ fun DashboardScreen(
                 }
             } else {
                 items(filteredEntries, key = { "search_${it.transaction.id}" }) { item ->
-                    DashboardTransactionRow(item = item, onClick = onSeeAllLedger)
+                    DashboardTransactionRow(
+                        item = item,
+                        onEdit = { onEditTransaction(item) },
+                        onDelete = { deleteTarget = item },
+                        onOpenLoans = onOpenLoans
+                    )
                 }
             }
 
@@ -319,12 +333,6 @@ fun DashboardScreen(
                         HeroSubMetric(
                             label = strings.reservedForGoals,
                             amountMinor = totals.totalReservedForGoalsMinor,
-                            currencyCode = totals.currencyCode,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HeroSubMetric(
-                            label = strings.custodyHeld,
-                            amountMinor = totals.totalCustodyPhysicallyHeldMinor,
                             currencyCode = totals.currencyCode,
                             modifier = Modifier.weight(1f)
                         )
@@ -443,7 +451,7 @@ fun DashboardScreen(
             }
         }
 
-        // 4. Quick Actions Row (4 primary actions)
+        // 4. Quick Actions Row (Expense, Income, Loan, Goal)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = strings.quickActions)
@@ -452,133 +460,45 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     QuickActionTile(
-                        label = strings.addIncome,
-                        icon = Icons.Rounded.Add,
-                        containerColor = ext.incomeContainer,
-                        contentColor = ext.income,
-                        onClick = { onQuickAction(EntryMode.INCOME) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("quick_add_income")
-                    )
-                    QuickActionTile(
                         label = strings.addExpense,
                         icon = Icons.Rounded.Remove,
                         containerColor = ext.expenseContainer,
                         contentColor = ext.expense,
-                        onClick = { onQuickAction(EntryMode.EXPENSE) },
+                        onClick = { onAddCashflow(CashflowEntryType.EXPENSE) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("quick_add_expense")
                     )
                     QuickActionTile(
-                        label = strings.transfer,
-                        icon = Icons.Rounded.SwapHoriz,
-                        containerColor = ext.infoContainer,
-                        contentColor = ext.info,
-                        onClick = { onQuickAction(EntryMode.TRANSFER) },
+                        label = strings.addIncome,
+                        icon = Icons.Rounded.Add,
+                        containerColor = ext.incomeContainer,
+                        contentColor = ext.income,
+                        onClick = { onAddCashflow(CashflowEntryType.INCOME) },
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("quick_transfer")
+                            .testTag("quick_add_income")
                     )
                     QuickActionTile(
-                        label = strings.adjustBalance,
-                        icon = Icons.Rounded.Tune,
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        onClick = { onQuickAction(EntryMode.ADJUSTMENT) },
+                        label = strings.quickLoan,
+                        icon = Icons.Rounded.Handshake,
+                        containerColor = ext.infoContainer,
+                        contentColor = ext.info,
+                        onClick = onOpenLoans,
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("quick_adjust_balance")
+                            .testTag("quick_loan")
                     )
-                }
-            }
-        }
-
-        // 5. Custody Temporary Personal Use Alert (if any)
-        if (totals.totalCustodyPersonalUseMinor > 0L) {
-            item {
-                HisabCard(
-                    onClick = onOpenCustody,
-                    containerColor = ext.custodyWarningContainer,
-                    borderColor = ext.custodyWarning.copy(alpha = 0.4f),
-                    contentPadding = PaddingValues(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = strings.custodyAlertTitle,
-                            tint = ext.custodyWarning,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.custodyAlertTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = strings.custodyAlertBody,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        MoneyText(
-                            amountMinor = totals.totalCustodyPersonalUseMinor,
-                            currencyCode = totals.currencyCode,
-                            color = ext.expense,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // 6. Pending Reminders Banner (if any)
-        if (pendingReminders.isNotEmpty()) {
-            item {
-                HisabCard(
-                    onClick = onOpenReminders,
-                    contentPadding = PaddingValues(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = strings.dueRemindersTitle,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${strings.dueRemindersTitle} (${pendingReminders.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = pendingReminders.first().title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
+                    QuickActionTile(
+                        label = strings.quickGoal,
+                        icon = Icons.Rounded.Savings,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                        onClick = onOpenGoals,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_goal")
+                    )
                 }
             }
         }
@@ -648,12 +568,12 @@ fun DashboardScreen(
             }
         }
 
-        // 8. Recent Activity
+        // 6. Recent Activity
         item {
             SectionHeader(
                 title = strings.recentActivity,
                 actionLabel = strings.seeAll,
-                onActionClick = onSeeAllLedger
+                onActionClick = onSeeAllExpenses
             )
         }
 
@@ -666,13 +586,46 @@ fun DashboardScreen(
                 )
             }
         } else {
-            items(recentTransactions.take(6), key = { it.transaction.id }) { item ->
-                DashboardTransactionRow(item = item, onClick = onSeeAllLedger)
+            items(recentTransactions.take(8), key = { it.transaction.id }) { item ->
+                DashboardTransactionRow(
+                    item = item,
+                    onEdit = { onEditTransaction(item) },
+                    onDelete = { deleteTarget = item },
+                    onOpenLoans = onOpenLoans
+                )
             }
         }
 
         item { Spacer(Modifier.height(16.dp)) }
         }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(strings.deleteEntryConfirmTitle) },
+            text = { Text(strings.deleteEntryConfirmBody) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteTransaction(target.transaction.id)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("dashboard_delete_confirm")
+                ) {
+                    Text(strings.deleteAction)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(strings.cancelAction)
+                }
+            }
+        )
     }
 }
 
@@ -756,25 +709,27 @@ private fun QuickActionTile(
 @Composable
 private fun DashboardTransactionRow(
     item: TransactionWithDetails,
-    onClick: () -> Unit
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onOpenLoans: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val ext = LocalExtendedColors.current
     val isUrdu = LocalIsUrdu.current
     val tx = item.transaction
 
+    val isCashflowEditable = (tx.type == "INCOME" || tx.type == "EXPENSE") && tx.status == "POSTED"
+    val isLoanTx = tx.type.startsWith("LOAN_")
     val isPositive = tx.type == "INCOME" || tx.type == "LOAN_BORROW"
     val isExpense = tx.type == "EXPENSE" || tx.type == "LOAN_LEND"
     val tintColor = when {
         isPositive -> ext.income
         isExpense -> ext.expense
-        tx.type == "CUSTODY" -> ext.custodyWarning
         else -> ext.info
     }
     val bgColor = when {
         isPositive -> ext.incomeContainer
         isExpense -> ext.expenseContainer
-        tx.type == "CUSTODY" -> ext.custodyWarningContainer
         else -> ext.infoContainer
     }
     val signedAmount = if (isExpense) -item.primaryAmountMinor else item.primaryAmountMinor
@@ -789,11 +744,19 @@ private fun DashboardTransactionRow(
         "${item.primaryAccountName} · ${MoneyFormatter.formatDate(tx.transactionDate, isUrdu)}"
     }
 
-    HisabCard(onClick = onClick, contentPadding = PaddingValues(14.dp)) {
+    HisabCard(
+        onClick = {
+            when {
+                isCashflowEditable -> onEdit()
+                isLoanTx -> onOpenLoans()
+            }
+        },
+        contentPadding = PaddingValues(14.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -806,6 +769,7 @@ private fun DashboardTransactionRow(
                     imageVector = when {
                         isPositive -> Icons.Rounded.ArrowDownward
                         isExpense -> Icons.Rounded.ArrowUpward
+                        isLoanTx -> Icons.Rounded.Handshake
                         tx.type == "TRANSFER" -> Icons.Rounded.SwapHoriz
                         else -> Icons.Rounded.Tune
                     },
@@ -850,6 +814,34 @@ private fun DashboardTransactionRow(
                 color = tintColor,
                 fontSize = 15.sp
             )
+            if (isCashflowEditable) {
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("dashboard_edit_${tx.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = strings.editAction,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("dashboard_delete_${tx.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = strings.deleteAction,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }

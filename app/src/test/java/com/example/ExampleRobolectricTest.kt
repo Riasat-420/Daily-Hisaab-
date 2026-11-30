@@ -7,10 +7,14 @@ import com.example.core.database.DailyHisabDatabase
 import com.example.core.financialengine.BorrowRequest
 import com.example.core.financialengine.CustodyOperationRequest
 import com.example.core.financialengine.DefaultFinancialTransactionService
+import com.example.core.financialengine.EditAccountRequest
+import com.example.core.financialengine.EditLoanPaymentRequest
 import com.example.core.financialengine.EditLoanRequest
 import com.example.core.financialengine.ExpenseRequest
 import com.example.core.financialengine.IncomeRequest
+import com.example.core.financialengine.LendRequest
 import com.example.core.financialengine.LoanPaymentRequest
+import com.example.core.financialengine.UpdateCashflowTransactionRequest
 import com.example.data.repository.DailyHisabRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -183,5 +187,148 @@ class ExampleRobolectricTest {
         assertEquals("0300-222", updated.contactReference)
         val summaries = repository.custodySummaries.first()
         assertEquals(50_000L, summaries.single().custodyLiabilityMinor)
+    }
+
+    @Test
+    fun `starter accounts create Cash and Bank or Easypaisa by default and support edit and delete`() = runBlocking {
+        service.createStarterAccounts("PKR", openingCashMinor = 100_000L)
+        val userAccounts = db.accountDao().getAllAccounts().filter { !it.isSystemAccount }
+        assertEquals(2, userAccounts.size)
+        assertTrue(userAccounts.any { it.name == "Cash" })
+        assertTrue(userAccounts.any { it.name.contains("Easypaisa") })
+
+        val bankAcc = userAccounts.first { it.name.contains("Easypaisa") }
+        val renamed = service.updateAccount(
+            EditAccountRequest(
+                accountId = bankAcc.id,
+                name = "HBL Bank",
+                subtype = "BANK",
+                openingBalanceMinor = 50_000L
+            )
+        ).getOrThrow()
+        assertEquals("HBL Bank", renamed.name)
+
+        service.deleteAccount(renamed.id).getOrThrow()
+        val remaining = db.accountDao().getAllAccounts().filter { !it.isSystemAccount }
+        assertEquals(1, remaining.size)
+    }
+
+    @Test
+    fun `editing and deleting expense recalculates balances cleanly`() = runBlocking {
+        service.createStarterAccounts("PKR", openingCashMinor = 500_000L)
+        val cashAccount = db.accountDao().getAllAccounts().first { !it.isSystemAccount }
+
+        val tx = service.addExpense(
+            ExpenseRequest(
+                accountId = cashAccount.id,
+                categoryId = "cat_food",
+                amountMinor = 100_000L,
+                description = "Lunch"
+            )
+        ).getOrThrow()
+
+        var totals = repository.observeDashboardTotals(flowOf("PKR")).first()
+        assertEquals(400_000L, totals.totalActualCashMinor)
+
+        // Edit expense from Rs. 1,000 to Rs. 2,500
+        service.updateCashflowTransaction(
+            UpdateCashflowTransactionRequest(
+                transactionId = tx.id,
+                type = "EXPENSE",
+                accountId = cashAccount.id,
+                categoryId = "cat_transport",
+                amountMinor = 250_000L,
+                description = "Fuel refill",
+                transactionDate = System.currentTimeMillis()
+            )
+        ).getOrThrow()
+
+        totals = repository.observeDashboardTotals(flowOf("PKR")).first()
+        assertEquals(250_000L, totals.totalActualCashMinor)
+        assertEquals(250_000L, totals.allTimeExpenseMinor)
+
+        // Delete expense -> balance returns to opening Rs. 5,000
+        service.deleteTransaction(tx.id).getOrThrow()
+        totals = repository.observeDashboardTotals(flowOf("PKR")).first()
+        assertEquals(500_000L, totals.totalActualCashMinor)
+        assertEquals(0L, totals.allTimeExpenseMinor)
+    }
+
+    @Test
+    fun `loan payment edit undo delete and full loan reversal keep balances accurate`() = runBlocking {
+        service.createStarterAccounts("PKR", openingCashMinor = 1_000_000L) // Rs. 10,000
+        val cashAccount = db.accountDao().getAllAccounts().first { !it.isSystemAccount }
+
+        // Lend Rs. 4,000 -> cash becomes Rs. 6,000
+        service.lendMoney(
+            LendRequest(
+                personName = "Usman",
+                accountId = cashAccount.id,
+                principalMinor = 400_000L
+            )
+        ).getOrThrow()
+        val loan = db.loanDao().getAllLoans().single()
+        assertEquals(600_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+
+        // Receive Rs. 1,000 -> cash becomes Rs. 7,000
+        service.repayLoan(
+            LoanPaymentRequest(
+                loanId = loan.id,
+                accountId = cashAccount.id,
+                principalAmountMinor = 100_000L
+            )
+        ).getOrThrow()
+        val payment = db.loanDao().getPaymentsForLoan(loan.id).single()
+        assertEquals(700_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+
+        // Edit payment to Rs. 1,500 -> cash becomes Rs. 7,500
+        service.updateLoanPayment(
+            EditLoanPaymentRequest(
+                paymentId = payment.id,
+                accountId = cashAccount.id,
+                principalAmountMinor = 150_000L,
+                paymentDate = payment.paymentDate,
+                notes = "Updated receipt"
+            )
+        ).getOrThrow()
+        assertEquals(750_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+
+        // Reverse (undo) payment -> cash drops back to Rs. 6,000
+        service.reverseLoanPayment(payment.id, reason = "Wrong payment entry").getOrThrow()
+        assertEquals(600_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+        assertTrue(db.loanDao().getPaymentsForLoan(loan.id).isEmpty())
+
+        // Full loan reversal -> remaining Rs. 4,000 returned, cash back to Rs. 10,000, status REVERSED
+        service.reverseLoan(loan.id, reason = "Loan cancelled").getOrThrow()
+        assertEquals(1_000_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+        val reversedLoan = db.loanDao().getLoanById(loan.id)!!
+        assertEquals("REVERSED", reversedLoan.status)
+        assertEquals(0L, repository.loanSummaries.first().single().remainingPrincipalMinor)
+
+        // Delete loan cleanly -> balance remains Rs. 10,000
+        service.deleteLoan(loan.id).getOrThrow()
+        assertTrue(db.loanDao().getAllLoans().isEmpty())
+        assertEquals(1_000_000L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+    }
+
+    @Test
+    fun `reset account data clears ledger and recreates fresh starter accounts`() = runBlocking {
+        service.createStarterAccounts("PKR", openingCashMinor = 300_000L)
+        val cashAccount = db.accountDao().getAllAccounts().first { !it.isSystemAccount }
+        service.addExpense(
+            ExpenseRequest(
+                accountId = cashAccount.id,
+                categoryId = "cat_food",
+                amountMinor = 50_000L,
+                description = "Coffee"
+            )
+        ).getOrThrow()
+
+        service.resetAccountData("PKR").getOrThrow()
+
+        val userAccounts = db.accountDao().getAllAccounts().filter { !it.isSystemAccount }
+        assertEquals(2, userAccounts.size)
+        assertEquals(0L, repository.observeDashboardTotals(flowOf("PKR")).first().totalActualCashMinor)
+        assertTrue(db.ledgerDao().getAllTransactions().isEmpty())
     }
 }

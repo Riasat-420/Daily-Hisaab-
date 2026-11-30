@@ -155,7 +155,7 @@ service cloud.firestore {
         && data.principalMinor is int && data.principalMinor > 0
         && (!('dueDate' in data) || (data.dueDate is int && data.dueDate >= 0))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
-        && data.status in ['ACTIVE', 'SETTLED']
+        && data.status in ['ACTIVE', 'SETTLED', 'REVERSED']
         && data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128
         && data.initialTransactionId is string && data.initialTransactionId.size() >= 1 && data.initialTransactionId.size() <= 128
         && (!('payments' in data) || (data.payments is list && data.payments.size() <= 200))

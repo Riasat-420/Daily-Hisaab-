@@ -118,21 +118,17 @@ fun ReportsScreen(
             }
         }
 
-        // Responsibilities Snapshot
+        // Loans Snapshot
         item {
             HisabCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.loansBorrowed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MoneyText(report.totalBorrowedRemainingMinor, report.currencyCode, color = ext.expense, fontSize = 14.sp)
-                    }
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(strings.loansLent, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MoneyText(report.totalLentRemainingMinor, report.currencyCode, color = ext.income, fontSize = 14.sp)
+                        Text("${strings.loansLentTabTitle} (${strings.loansLentSubtitle})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MoneyText(report.totalLentRemainingMinor, report.currencyCode, color = ext.income, fontSize = 15.sp)
                     }
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text(strings.custodyLiability, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        MoneyText(report.totalCustodyLiabilityMinor, report.currencyCode, color = ext.custodyWarning, fontSize = 14.sp)
+                        Text("${strings.loansBorrowedTabTitle} (${strings.loansBorrowedSubtitle})", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        MoneyText(report.totalBorrowedRemainingMinor, report.currencyCode, color = ext.expense, fontSize = 15.sp)
                     }
                 }
             }

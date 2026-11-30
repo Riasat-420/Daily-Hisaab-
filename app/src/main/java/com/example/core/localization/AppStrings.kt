@@ -291,6 +291,79 @@ interface AppStrings {
     val matchingEntriesLabel: String
     val noMatchingEntriesTitle: String
     val noMatchingEntriesHint: String
+    // New 5-Tab Nav & Quick Actions
+    val navExpenses: String
+    val navIncome: String
+    val navLoans: String
+    val navProfile: String
+    val quickLoan: String
+    val quickGoal: String
+    // Cashflow List & Entry Edit/Delete
+    val allExpensesTitle: String
+    val allIncomeTitle: String
+    val noExpensesYet: String
+    val noIncomeYet: String
+    val editExpenseTitle: String
+    val editIncomeTitle: String
+    val updateExpenseAction: String
+    val updateIncomeAction: String
+    val editAction: String
+    val deleteAction: String
+    val deleteEntryConfirmTitle: String
+    val deleteEntryConfirmBody: String
+    // Loans 2-Tab, Reversal & Payment Edit/Undo/Delete
+    val loansLentTabTitle: String
+    val loansBorrowedTabTitle: String
+    val loansLentSubtitle: String
+    val loansBorrowedSubtitle: String
+    val totalPaidLabel: String
+    val totalReceivedLabel: String
+    val recordReceipt: String
+    val reverseLoanAction: String
+    val reverseLoanConfirmTitle: String
+    val reverseLoanConfirmBody: String
+    val deleteLoanConfirmTitle: String
+    val deleteLoanConfirmBody: String
+    val editPaymentTitle: String
+    val reversePaymentAction: String
+    val reversePaymentConfirmTitle: String
+    val reversePaymentConfirmBody: String
+    val deletePaymentConfirmTitle: String
+    val deletePaymentConfirmBody: String
+    val noLentLoansHint: String
+    val noBorrowedLoansHint: String
+    // Accounts Edit/Delete
+    val editAccount: String
+    val deleteAccountAction: String
+    val deleteAccountConfirmTitle: String
+    val deleteAccountConfirmBody: String
+    // Goals & Budgets Edit/Delete
+    val goalsAndBudgetsTitle: String
+    val goalsAndBudgetsSubtitle: String
+    val editGoal: String
+    val deleteGoalConfirmTitle: String
+    val deleteGoalConfirmBody: String
+    val editBudget: String
+    val deleteBudgetConfirmTitle: String
+    val deleteBudgetConfirmBody: String
+    val goalHistoryLabel: String
+    val editAllocationTitle: String
+    val deleteAllocationConfirmTitle: String
+    // Profile/Settings & Danger Zone
+    val profileSettingsTitle: String
+    val accountsMenuSubtitle: String
+    val dangerZoneTitle: String
+    val dangerZoneSubtitle: String
+    val resetAccountDataAction: String
+    val resetAccountDataTitle: String
+    val resetAccountDataBody: String
+    val resetConfirmWordHint: String
+    val deleteUserAccountAction: String
+    val deleteUserAccountTitle: String
+    val deleteUserAccountBody: String
+    val deleteConfirmWordHint: String
+    val accountDataResetMsg: String
+    val accountDeletedMsg: String
     // Category translations helper
     val categoryNames: Map<String, String>
 }
@@ -559,6 +632,73 @@ object EnStrings : AppStrings {
     override val matchingEntriesLabel = "Matching entries"
     override val noMatchingEntriesTitle = "No matching entries"
     override val noMatchingEntriesHint = "Try a different keyword or clear the category filter."
+    override val navExpenses = "Expenses"
+    override val navIncome = "Income"
+    override val navLoans = "Loans"
+    override val navProfile = "Profile"
+    override val quickLoan = "Loan"
+    override val quickGoal = "Goal"
+    override val allExpensesTitle = "Expenses"
+    override val allIncomeTitle = "Income"
+    override val noExpensesYet = "No expense entries yet"
+    override val noIncomeYet = "No income entries yet"
+    override val editExpenseTitle = "Edit Expense"
+    override val editIncomeTitle = "Edit Income"
+    override val updateExpenseAction = "Update Expense"
+    override val updateIncomeAction = "Update Income"
+    override val editAction = "Edit"
+    override val deleteAction = "Delete"
+    override val deleteEntryConfirmTitle = "Delete Entry?"
+    override val deleteEntryConfirmBody = "This will permanently remove this entry and recalculate all account balances cleanly."
+    override val loansLentTabTitle = "Lent"
+    override val loansBorrowedTabTitle = "Borrowed"
+    override val loansLentSubtitle = "Where to Get"
+    override val loansBorrowedSubtitle = "Whom to Give"
+    override val totalPaidLabel = "Paid"
+    override val totalReceivedLabel = "Received"
+    override val recordReceipt = "Record Receipt"
+    override val reverseLoanAction = "Reverse Loan"
+    override val reverseLoanConfirmTitle = "Reverse Full Loan?"
+    override val reverseLoanConfirmBody = "This creates a balanced reversal entry for the remaining principal, restores your account balance, and marks the loan as Reversed."
+    override val deleteLoanConfirmTitle = "Delete Loan?"
+    override val deleteLoanConfirmBody = "This permanently removes this loan, all its payment records, and recalculates account balances cleanly."
+    override val editPaymentTitle = "Edit Payment"
+    override val reversePaymentAction = "Undo"
+    override val reversePaymentConfirmTitle = "Undo Loan Payment?"
+    override val reversePaymentConfirmBody = "This reverses this payment in your account ledger and restores the loan remaining balance."
+    override val deletePaymentConfirmTitle = "Delete Payment?"
+    override val deletePaymentConfirmBody = "This permanently deletes this payment record and recalculates the loan and account balances."
+    override val noLentLoansHint = "Track money people owe you, how much you have received, and what remains."
+    override val noBorrowedLoansHint = "Track money you owe others, how much you have paid back, and what remains."
+    override val editAccount = "Edit Account"
+    override val deleteAccountAction = "Delete Account"
+    override val deleteAccountConfirmTitle = "Delete Account?"
+    override val deleteAccountConfirmBody = "This permanently deletes this account. Accounts with existing transactions or loans must be archived instead."
+    override val goalsAndBudgetsTitle = "Savings Goals & Budgets"
+    override val goalsAndBudgetsSubtitle = "Reserve funds for goals & track monthly category limits"
+    override val editGoal = "Edit Goal"
+    override val deleteGoalConfirmTitle = "Delete Savings Goal?"
+    override val deleteGoalConfirmBody = "This permanently removes this goal and releases all reserved funds back to your available balance."
+    override val editBudget = "Edit Budget"
+    override val deleteBudgetConfirmTitle = "Delete Budget?"
+    override val deleteBudgetConfirmBody = "This removes the monthly spending limit for this category."
+    override val goalHistoryLabel = "Reserve History"
+    override val editAllocationTitle = "Edit Reserve Entry"
+    override val deleteAllocationConfirmTitle = "Delete Reserve Entry?"
+    override val profileSettingsTitle = "Profile & Settings"
+    override val accountsMenuSubtitle = "Manage Cash, Bank / Easypaisa & custom accounts"
+    override val dangerZoneTitle = "Danger Zone"
+    override val dangerZoneSubtitle = "Permanent actions that cannot be undone"
+    override val resetAccountDataAction = "Reset Account Data"
+    override val resetAccountDataTitle = "Reset All Account Data?"
+    override val resetAccountDataBody = "This will permanently delete all expenses, income, loans, goals, budgets, and custom accounts, resetting to fresh Cash and Bank / Easypaisa accounts."
+    override val resetConfirmWordHint = "Type RESET to confirm"
+    override val deleteUserAccountAction = "Delete Account"
+    override val deleteUserAccountTitle = "Delete Your Account?"
+    override val deleteUserAccountBody = "This permanently deletes all local and cloud ledger data, signs you out, and resets Daily Hisab completely."
+    override val deleteConfirmWordHint = "Type DELETE to confirm"
+    override val accountDataResetMsg = "Account data has been reset cleanly"
+    override val accountDeletedMsg = "Account deleted"
     override val categoryNames: Map<String, String> = mapOf(
         "cat_salary" to "Salary",
         "cat_business" to "Business",
@@ -841,6 +981,73 @@ object UrStrings : AppStrings {
     override val matchingEntriesLabel = "ملتے جلتے اندراجات"
     override val noMatchingEntriesTitle = "کوئی ملتا جلتا اندراج نہیں"
     override val noMatchingEntriesHint = "کوئی اور لفظ آزمائیں یا کیٹیگری فلٹر صاف کریں۔"
+    override val navExpenses = "اخراجات"
+    override val navIncome = "آمدنی"
+    override val navLoans = "قرضے"
+    override val navProfile = "پروفائل"
+    override val quickLoan = "قرض"
+    override val quickGoal = "ہدف"
+    override val allExpensesTitle = "اخراجات"
+    override val allIncomeTitle = "آمدنی"
+    override val noExpensesYet = "ابھی کوئی خرچ درج نہیں ہے"
+    override val noIncomeYet = "ابھی کوئی آمدنی درج نہیں ہے"
+    override val editExpenseTitle = "خرچ میں ترمیم"
+    override val editIncomeTitle = "آمدنی میں ترمیم"
+    override val updateExpenseAction = "خرچ اپ ڈیٹ کریں"
+    override val updateIncomeAction = "آمدنی اپ ڈیٹ کریں"
+    override val editAction = "ترمیم"
+    override val deleteAction = "حذف"
+    override val deleteEntryConfirmTitle = "اندراج حذف کریں؟"
+    override val deleteEntryConfirmBody = "یہ اندراج مستقل طور پر حذف ہو جائے گا اور تمام اکاؤنٹ بیلنس دوبارہ درست ہو جائیں گے۔"
+    override val loansLentTabTitle = "دیا گیا"
+    override val loansBorrowedTabTitle = "لیا گیا"
+    override val loansLentSubtitle = "وصول کرنی ہے"
+    override val loansBorrowedSubtitle = "ادا کرنی ہے"
+    override val totalPaidLabel = "ادا شدہ"
+    override val totalReceivedLabel = "وصول شدہ"
+    override val recordReceipt = "وصولی درج کریں"
+    override val reverseLoanAction = "قرض ریورس کریں"
+    override val reverseLoanConfirmTitle = "مکمل قرض ریورس کریں؟"
+    override val reverseLoanConfirmBody = "اس سے باقی رقم کا متوازن ریورس اندراج بنے گا، اکاؤنٹ بیلنس بحال ہوگا اور قرض ریورس شدہ ہو جائے گا۔"
+    override val deleteLoanConfirmTitle = "قرض حذف کریں؟"
+    override val deleteLoanConfirmBody = "یہ قرض اور اس کی تمام ادائیگیاں مستقل حذف ہو جائیں گی اور اکاؤنٹ بیلنس دوبارہ شمار ہوں گے۔"
+    override val editPaymentTitle = "ادائیگی میں ترمیم"
+    override val reversePaymentAction = "واپس"
+    override val reversePaymentConfirmTitle = "ادائیگی ریورس کریں؟"
+    override val reversePaymentConfirmBody = "یہ ادائیگی کھاتے میں ریورس ہو جائے گی اور قرض کی باقی رقم بحال ہو جائے گی۔"
+    override val deletePaymentConfirmTitle = "ادائیگی حذف کریں؟"
+    override val deletePaymentConfirmBody = "یہ ادائیگی مستقل طور پر حذف ہو جائے گی اور قرض و اکاؤنٹ بیلنس دوبارہ درست ہو جائیں گے۔"
+    override val noLentLoansHint = "لوگوں سے وصول کرنی والی رقم، وصول شدہ اقساط اور باقی رقم کا حساب رکھیں۔"
+    override val noBorrowedLoansHint = "لوگوں کو ادا کرنی والی رقم، ادا شدہ اقساط اور باقی رقم کا حساب رکھیں۔"
+    override val editAccount = "اکاؤنٹ میں ترمیم"
+    override val deleteAccountAction = "اکاؤنٹ حذف کریں"
+    override val deleteAccountConfirmTitle = "اکاؤنٹ حذف کریں؟"
+    override val deleteAccountConfirmBody = "یہ اکاؤنٹ مستقل طور پر حذف ہو جائے گا۔ جن اکاؤنٹس میں اندراجات موجود ہوں انہیں آرکائیو کیا جا سکتا ہے۔"
+    override val goalsAndBudgetsTitle = "بچت کے اہداف اور بجٹ"
+    override val goalsAndBudgetsSubtitle = "اہداف کے لیے رقم مختص کریں اور ماہانہ بجٹ کی حد رکھیں"
+    override val editGoal = "ہدف میں ترمیم"
+    override val deleteGoalConfirmTitle = "بچت کا ہدف حذف کریں؟"
+    override val deleteGoalConfirmBody = "یہ ہدف مستقل حذف ہو جائے گا اور مختص رقم آپ کے دستیاب بیلنس میں واپس آ جائے گی۔"
+    override val editBudget = "بجٹ میں ترمیم"
+    override val deleteBudgetConfirmTitle = "بجٹ حذف کریں؟"
+    override val deleteBudgetConfirmBody = "اس کیٹیگری کی ماہانہ خرچ کی حد ہٹا دی جائے گی۔"
+    override val goalHistoryLabel = "مختص رقم کی تفصیل"
+    override val editAllocationTitle = "مختص اندراج میں ترمیم"
+    override val deleteAllocationConfirmTitle = "مختص اندراج حذف کریں؟"
+    override val profileSettingsTitle = "پروفائل اور ترتیبات"
+    override val accountsMenuSubtitle = "نقد، بینک / ایزی پیسہ اور نئے اکاؤنٹس کا انتظام"
+    override val dangerZoneTitle = "حساس کارروائیاں"
+    override val dangerZoneSubtitle = "مستقل اقدامات جو واپس نہیں ہو سکتے"
+    override val resetAccountDataAction = "اکاؤنٹ ڈیٹا ری سیٹ کریں"
+    override val resetAccountDataTitle = "تمام اکاؤنٹ ڈیٹا ری سیٹ کریں؟"
+    override val resetAccountDataBody = "تمام اخراجات، آمدنی، قرضے، اہداف، بجٹ اور اضافی اکاؤنٹس مستقل حذف ہو جائیں گے اور صرف نقد اور بینک / ایزی پیسہ باقی رہیں گے۔"
+    override val resetConfirmWordHint = "تصدیق کے لیے RESET لکھیں"
+    override val deleteUserAccountAction = "اکاؤنٹ حذف کریں"
+    override val deleteUserAccountTitle = "اپنا اکاؤنٹ حذف کریں؟"
+    override val deleteUserAccountBody = "تمام مقامی اور کلاؤڈ ڈیٹا مستقل حذف ہو جائے گا، آپ سائن آؤٹ ہو جائیں گے اور ڈیلی حساب مکمل طور پر ری سیٹ ہو جائے گا۔"
+    override val deleteConfirmWordHint = "تصدیق کے لیے DELETE لکھیں"
+    override val accountDataResetMsg = "اکاؤنٹ کا ڈیٹا صاف کر دیا گیا ہے"
+    override val accountDeletedMsg = "اکاؤنٹ حذف کر دیا گیا ہے"
     override val categoryNames: Map<String, String> = mapOf(
         "cat_salary" to "تنخواہ",
         "cat_business" to "کاروبار",

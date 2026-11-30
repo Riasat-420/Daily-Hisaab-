@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,18 +15,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.ArrowCircleDown
+import androidx.compose.material.icons.outlined.ArrowCircleUp
 import androidx.compose.material.icons.outlined.Handshake
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.rounded.ArrowCircleUp
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,14 +38,12 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.database.DailyHisabDatabase
+import com.example.core.financialengine.TransactionWithDetails
 import com.example.core.firebase.CloudSyncViewModel
 import com.example.core.firebase.FirebaseSyncRepository
 import com.example.core.firebase.attemptAutoSignIn
@@ -70,14 +69,11 @@ import com.example.core.localization.EnStrings
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.LocalIsUrdu
 import com.example.core.localization.UrStrings
-import com.example.feature.accounts.AccountsScreen
+import com.example.feature.cashflow.CashflowListScreen
 import com.example.feature.dashboard.DashboardScreen
 import com.example.feature.entry.CashflowEntryType
-import com.example.feature.entry.EntryMode
 import com.example.feature.entry.ExpenseIncomeEntryScreen
-import com.example.feature.entry.TransactionEntrySheet
-import com.example.feature.hisab.HisabHubScreen
-import com.example.feature.ledger.TransactionsScreen
+import com.example.feature.hisab.LoansScreen
 import com.example.feature.more.CloudSyncUiBridge
 import com.example.feature.more.MoreHubScreen
 import com.example.feature.more.MoreSubScreen
@@ -96,10 +92,10 @@ private enum class MainTab(
     val unselectedIcon: ImageVector
 ) {
     HOME("nav_home", Icons.Rounded.Home, Icons.Outlined.Home),
-    ACCOUNTS("nav_accounts", Icons.Rounded.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
-    LEDGER("nav_ledger", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
-    HISAB("nav_hisab", Icons.Rounded.Handshake, Icons.Outlined.Handshake),
-    MORE("nav_more", Icons.Rounded.GridView, Icons.Outlined.GridView)
+    EXPENSES("nav_expenses", Icons.Rounded.ArrowCircleUp, Icons.Outlined.ArrowCircleUp),
+    INCOME("nav_income", Icons.Rounded.ArrowCircleDown, Icons.Outlined.ArrowCircleDown),
+    LOANS("nav_loans", Icons.Rounded.Handshake, Icons.Outlined.Handshake),
+    PROFILE("nav_profile", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 @Composable
@@ -224,11 +220,8 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val loans by viewModel.loans.collectAsStateWithLifecycle()
-    val custodyPeople by viewModel.custodyPeople.collectAsStateWithLifecycle()
     val savingsGoals by viewModel.savingsGoals.collectAsStateWithLifecycle()
     val budgets by viewModel.budgets.collectAsStateWithLifecycle()
-    val reminders by viewModel.reminders.collectAsStateWithLifecycle()
-    val recurringRules by viewModel.recurringRules.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
     val syncQueue by viewModel.syncQueue.collectAsStateWithLifecycle()
     val backupRecords by viewModel.backupRecords.collectAsStateWithLifecycle()
@@ -236,11 +229,11 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var selectedAccountId by remember { mutableStateOf<String?>(null) }
-    var hisabTabIndex by remember { mutableIntStateOf(0) }
-    var moreSubScreen by remember { mutableStateOf(MoreSubScreen.HUB) }
+    var profileSubScreen by remember { mutableStateOf(MoreSubScreen.HUB) }
 
-    var entrySheetMode by remember { mutableStateOf<EntryMode?>(null) }
-    var entryPreselectedAccountId by remember { mutableStateOf<String?>(null) }
+    // Full-screen Expense / Income entry state (supports both Create & Edit)
+    var activeCashflowEntryType by remember { mutableStateOf<CashflowEntryType?>(null) }
+    var editingTransaction by remember { mutableStateOf<TransactionWithDetails?>(null) }
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -256,6 +249,7 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
     var isSigningIn by remember { mutableStateOf(false) }
     var isSigningOut by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
     // Silent auto sign-in for returning Google users without blocking offline experience
@@ -271,8 +265,17 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
         }
     }
 
+    // Tear down Firestore listeners BEFORE deleting account & wiping data
+    LaunchedEffect(isDeletingAccount) {
+        if (isDeletingAccount) {
+            viewModel.deleteAccountCompletely(strings.accountDeletedMsg) {
+                isDeletingAccount = false
+            }
+        }
+    }
+
     // Gate CloudSyncViewModel strictly behind key(user.uid) so zero Firestore listeners exist while signed out
-    val activeUser = if (isSigningOut) null else currentUser
+    val activeUser = if (isSigningOut || isDeletingAccount) null else currentUser
     val cloudSyncBridge: CloudSyncUiBridge = if (activeUser == null) {
         CloudSyncUiBridge.SignedOut(
             isSigningIn = isSigningIn,
@@ -329,22 +332,16 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                 accounts,
                 transactions,
                 loans,
-                custodyPeople,
                 savingsGoals,
-                budgets,
-                reminders,
-                recurringRules
+                budgets
             ) {
                 val pendingQueue = syncQueue.count { it.syncStatus != "SYNCED" }
                 val accStamp = accounts.sumOf { it.account.updatedAt }
                 val txStamp = transactions.sumOf { it.transaction.updatedAt }
                 val loanStamp = loans.sumOf { it.loan.updatedAt + it.payments.size }
-                val custodyStamp = custodyPeople.sumOf { it.person.updatedAt + it.transactions.size }
-                val goalStamp = savingsGoals.sumOf { it.goal.updatedAt + it.allocatedMinor }
+                val goalStamp = savingsGoals.sumOf { it.goal.updatedAt + it.allocatedMinor + it.allocations.size }
                 val budgetStamp = budgets.sumOf { it.budget.updatedAt }
-                val remStamp = reminders.sumOf { it.updatedAt }
-                val recStamp = recurringRules.sumOf { it.nextDate + if (it.isActive) 1L else 0L }
-                "$pendingQueue|$accStamp|$txStamp|$loanStamp|$custodyStamp|$goalStamp|$budgetStamp|$remStamp|$recStamp"
+                "$pendingQueue|$accStamp|$txStamp|$loanStamp|$goalStamp|$budgetStamp"
             }
             var lastAutoSyncedFingerprint by remember(activeUser.uid) { mutableStateOf("") }
 
@@ -419,49 +416,70 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
         }
     }
 
-    val showFullEntryScreen = (entrySheetMode == EntryMode.EXPENSE || entrySheetMode == EntryMode.INCOME) &&
+    val showFullEntryScreen = (activeCashflowEntryType != null || editingTransaction != null) &&
         accounts.isNotEmpty()
 
     if (showFullEntryScreen) {
         ExpenseIncomeEntryScreen(
-            initialType = if (entrySheetMode == EntryMode.INCOME) {
-                CashflowEntryType.INCOME
-            } else {
-                CashflowEntryType.EXPENSE
-            },
-            preselectedAccountId = entryPreselectedAccountId,
+            initialType = activeCashflowEntryType ?: CashflowEntryType.EXPENSE,
+            editingTransaction = editingTransaction,
             accounts = accounts,
             categories = categories,
-            onBack = { entrySheetMode = null },
+            onBack = {
+                activeCashflowEntryType = null
+                editingTransaction = null
+            },
             onCreateCategory = { name, type, onCreated ->
                 viewModel.createCustomCategory(name, type, onCreated)
             },
             onSaveReceiptUri = { uri -> viewModel.saveReceiptFromUri(uri) },
             onSubmitIncome = { req ->
-                viewModel.addIncome(req) { entrySheetMode = null }
+                viewModel.addIncome(req) {
+                    activeCashflowEntryType = null
+                    editingTransaction = null
+                }
             },
             onSubmitExpense = { req ->
-                viewModel.addExpense(req) { entrySheetMode = null }
+                viewModel.addExpense(req) {
+                    activeCashflowEntryType = null
+                    editingTransaction = null
+                }
+            },
+            onUpdateTransaction = { req ->
+                viewModel.updateCashflowTransaction(req) {
+                    activeCashflowEntryType = null
+                    editingTransaction = null
+                }
+            },
+            onDeleteTransaction = { txId ->
+                viewModel.deleteTransaction(txId) {
+                    activeCashflowEntryType = null
+                    editingTransaction = null
+                }
             }
         )
         return
     }
 
     // Handle Android system back button cleanly across tabs & subviews
-    BackHandler(enabled = selectedAccountId != null || currentTab != MainTab.HOME) {
+    BackHandler(enabled = selectedAccountId != null || currentTab != MainTab.HOME || profileSubScreen != MoreSubScreen.HUB) {
         when {
-            currentTab == MainTab.ACCOUNTS && selectedAccountId != null -> selectedAccountId = null
-            currentTab == MainTab.MORE && moreSubScreen != MoreSubScreen.HUB -> moreSubScreen = MoreSubScreen.HUB
+            currentTab == MainTab.PROFILE && profileSubScreen == MoreSubScreen.ACCOUNTS && selectedAccountId != null -> {
+                selectedAccountId = null
+            }
+            currentTab == MainTab.PROFILE && profileSubScreen != MoreSubScreen.HUB -> {
+                profileSubScreen = MoreSubScreen.HUB
+            }
             else -> currentTab = MainTab.HOME
         }
     }
 
     val tabLabels = mapOf(
         MainTab.HOME to strings.navHome,
-        MainTab.ACCOUNTS to strings.navAccounts,
-        MainTab.LEDGER to strings.navLedger,
-        MainTab.HISAB to strings.navHisab,
-        MainTab.MORE to strings.navMore
+        MainTab.EXPENSES to strings.navExpenses,
+        MainTab.INCOME to strings.navIncome,
+        MainTab.LOANS to strings.navLoans,
+        MainTab.PROFILE to strings.navProfile
     )
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -481,8 +499,10 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                             selected = selected,
                             onClick = {
                                 currentTab = tab
-                                if (tab != MainTab.ACCOUNTS) selectedAccountId = null
-                                if (tab != MainTab.MORE) moreSubScreen = MoreSubScreen.HUB
+                                if (tab != MainTab.PROFILE) {
+                                    profileSubScreen = MoreSubScreen.HUB
+                                    selectedAccountId = null
+                                }
                             },
                             icon = {
                                 Icon(
@@ -502,11 +522,11 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 floatingActionButton = {
-                    if (currentTab == MainTab.HOME || currentTab == MainTab.LEDGER) {
+                    if (currentTab == MainTab.HOME) {
                         FloatingActionButton(
                             onClick = {
-                                entryPreselectedAccountId = null
-                                entrySheetMode = EntryMode.EXPENSE
+                                editingTransaction = null
+                                activeCashflowEntryType = CashflowEntryType.EXPENSE
                             },
                             shape = RoundedCornerShape(16.dp),
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -531,8 +551,10 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                         selected = selected,
                                         onClick = {
                                             currentTab = tab
-                                            if (tab != MainTab.ACCOUNTS) selectedAccountId = null
-                                            if (tab != MainTab.MORE) moreSubScreen = MoreSubScreen.HUB
+                                            if (tab != MainTab.PROFILE) {
+                                                profileSubScreen = MoreSubScreen.HUB
+                                                selectedAccountId = null
+                                            }
                                         },
                                         icon = {
                                             Icon(
@@ -579,30 +601,43 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 totals = totals,
                                 accounts = accounts,
                                 recentTransactions = transactions,
-                                pendingReminders = reminders.filter { it.status == "PENDING" },
                                 onToggleLanguage = {
                                     viewModel.setLanguage(if (prefs.languageCode == "ur") "en" else "ur")
                                 },
-                                onQuickAction = { mode ->
-                                    entryPreselectedAccountId = null
-                                    entrySheetMode = mode
+                                onAddCashflow = { type ->
+                                    editingTransaction = null
+                                    activeCashflowEntryType = type
+                                },
+                                onOpenLoans = {
+                                    currentTab = MainTab.LOANS
+                                },
+                                onOpenGoals = {
+                                    profileSubScreen = MoreSubScreen.GOALS_BUDGETS
+                                    currentTab = MainTab.PROFILE
                                 },
                                 onAccountClick = { accId ->
                                     selectedAccountId = accId
-                                    currentTab = MainTab.ACCOUNTS
+                                    profileSubScreen = MoreSubScreen.ACCOUNTS
+                                    currentTab = MainTab.PROFILE
                                 },
                                 onSeeAllAccounts = {
                                     selectedAccountId = null
-                                    currentTab = MainTab.ACCOUNTS
+                                    profileSubScreen = MoreSubScreen.ACCOUNTS
+                                    currentTab = MainTab.PROFILE
                                 },
-                                onSeeAllLedger = { currentTab = MainTab.LEDGER },
-                                onOpenCustody = {
-                                    hisabTabIndex = 1
-                                    currentTab = MainTab.HISAB
+                                onSeeAllExpenses = {
+                                    currentTab = MainTab.EXPENSES
                                 },
-                                onOpenReminders = {
-                                    moreSubScreen = MoreSubScreen.REMINDERS
-                                    currentTab = MainTab.MORE
+                                onEditTransaction = { tx ->
+                                    editingTransaction = tx
+                                    activeCashflowEntryType = if (tx.transaction.type == "INCOME") {
+                                        CashflowEntryType.INCOME
+                                    } else {
+                                        CashflowEntryType.EXPENSE
+                                    }
+                                },
+                                onDeleteTransaction = { txId ->
+                                    viewModel.deleteTransaction(txId)
                                 },
                                 onSelectCurrency = { code ->
                                     viewModel.setCurrencyCode(code)
@@ -610,90 +645,102 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 categories = categories
                             )
 
-                            MainTab.ACCOUNTS -> AccountsScreen(
-                                accounts = accounts,
-                                archivedAccounts = archivedAccounts,
+                            MainTab.EXPENSES -> CashflowListScreen(
+                                entryType = CashflowEntryType.EXPENSE,
                                 transactions = transactions,
-                                selectedAccountId = selectedAccountId,
-                                defaultCurrency = prefs.currencyCode,
-                                onSelectAccount = { selectedAccountId = it },
-                                onCreateAccount = { name, subtype, currency, opening ->
-                                    viewModel.createAccount(name, subtype, currency, opening)
+                                categories = categories,
+                                currencyCode = prefs.currencyCode,
+                                onAddNew = {
+                                    editingTransaction = null
+                                    activeCashflowEntryType = CashflowEntryType.EXPENSE
                                 },
-                                onRenameAccount = { id, newName ->
-                                    viewModel.renameAccount(id, newName)
+                                onEditTransaction = { tx ->
+                                    editingTransaction = tx
+                                    activeCashflowEntryType = CashflowEntryType.EXPENSE
                                 },
-                                onSetAccountArchived = { id, archived ->
-                                    viewModel.setAccountArchived(id, archived)
-                                },
-                                onAdjustAccountBalance = { accId ->
-                                    entryPreselectedAccountId = accId
-                                    entrySheetMode = EntryMode.ADJUSTMENT
+                                onDeleteTransaction = { txId ->
+                                    viewModel.deleteTransaction(txId)
                                 }
                             )
 
-                            MainTab.LEDGER -> TransactionsScreen(
+                            MainTab.INCOME -> CashflowListScreen(
+                                entryType = CashflowEntryType.INCOME,
                                 transactions = transactions,
-                                onReverseTransaction = { id, reason ->
-                                    viewModel.reverseTransaction(id, reason)
+                                categories = categories,
+                                currencyCode = prefs.currencyCode,
+                                onAddNew = {
+                                    editingTransaction = null
+                                    activeCashflowEntryType = CashflowEntryType.INCOME
+                                },
+                                onEditTransaction = { tx ->
+                                    editingTransaction = tx
+                                    activeCashflowEntryType = CashflowEntryType.INCOME
+                                },
+                                onDeleteTransaction = { txId ->
+                                    viewModel.deleteTransaction(txId)
                                 }
                             )
 
-                            MainTab.HISAB -> HisabHubScreen(
-                                selectedTabIndex = hisabTabIndex,
-                                onSelectTab = { hisabTabIndex = it },
-                                accounts = accounts,
-                                expenseCategories = categories.filter { it.type == "EXPENSE" },
+                            MainTab.LOANS -> LoansScreen(
                                 loans = loans,
-                                custodyPeople = custodyPeople,
-                                savingsGoals = savingsGoals,
-                                budgets = budgets,
+                                accounts = accounts,
                                 defaultCurrency = prefs.currencyCode,
                                 onBorrow = { viewModel.borrowMoney(it) },
                                 onLend = { viewModel.lendMoney(it) },
-                                onRepayLoan = { viewModel.repayLoan(it) },
+                                onRepay = { viewModel.repayLoan(it) },
                                 onEditLoan = { viewModel.updateLoan(it) },
-                                onAddCustodyPerson = { n, c, cur, notes ->
-                                    viewModel.createCustodyPerson(n, c, cur, notes)
-                                },
-                                onEditCustodyPerson = { id, n, c, notes ->
-                                    viewModel.updateCustodyPerson(id, n, c, notes)
-                                },
-                                onRecordCustodyOp = { viewModel.recordCustodyOperation(it) },
-                                onCreateGoal = { n, t, cur -> viewModel.createSavingsGoal(n, t, cur) },
-                                onRecordAllocation = { viewModel.recordGoalAllocation(it) },
-                                onAddBudget = { cat, amt, cur -> viewModel.addBudget(cat, amt, cur) },
-                                onDeleteBudget = { viewModel.deleteBudget(it) }
+                                onReverseLoan = { viewModel.reverseLoan(it) },
+                                onDeleteLoan = { viewModel.deleteLoan(it) },
+                                onEditPayment = { viewModel.updateLoanPayment(it) },
+                                onReversePayment = { viewModel.reverseLoanPayment(it) },
+                                onDeletePayment = { viewModel.deleteLoanPayment(it) }
                             )
 
-                            MainTab.MORE -> MoreHubScreen(
-                                activeSubScreen = moreSubScreen,
-                                onNavigateSubScreen = { moreSubScreen = it },
+                            MainTab.PROFILE -> MoreHubScreen(
+                                activeSubScreen = profileSubScreen,
+                                onNavigateSubScreen = { profileSubScreen = it },
                                 prefs = prefs,
                                 report = reportSummary,
                                 accounts = accounts,
+                                archivedAccounts = archivedAccounts,
+                                selectedAccountId = selectedAccountId,
+                                onSelectAccount = { selectedAccountId = it },
+                                transactions = transactions,
                                 categories = categories,
-                                recurringRules = recurringRules,
-                                reminders = reminders,
+                                savingsGoals = savingsGoals,
+                                budgets = budgets,
                                 auditLogs = auditLogs,
                                 syncQueue = syncQueue,
                                 backupRecords = backupRecords,
                                 cloudSyncBridge = cloudSyncBridge,
-                                onCreateRecurringRule = { viewModel.createRecurringRule(it) },
-                                onToggleRecurringRule = { id, active -> viewModel.toggleRecurringRule(id, active) },
-                                onDeleteRecurringRule = { viewModel.deleteRecurringRule(it) },
-                                onRunDueRecurringNow = {
-                                    viewModel.runDueRecurringRulesNow { count ->
-                                        shellScope.launch {
-                                            snackbarHostState.showSnackbar("$count ${strings.recurringPostedMsg}")
-                                        }
+                                onCreateAccount = { name, subtype, currency, opening ->
+                                    viewModel.createAccount(name, subtype, currency, opening)
+                                },
+                                onUpdateAccount = { viewModel.updateAccount(it) },
+                                onDeleteAccount = { viewModel.deleteAccount(it) },
+                                onSetAccountArchived = { id, archived ->
+                                    viewModel.setAccountArchived(id, archived)
+                                },
+                                onEditTransaction = { tx ->
+                                    editingTransaction = tx
+                                    activeCashflowEntryType = if (tx.transaction.type == "INCOME") {
+                                        CashflowEntryType.INCOME
+                                    } else {
+                                        CashflowEntryType.EXPENSE
                                     }
                                 },
-                                onAddReminder = { title, notes, amt, cur, due ->
-                                    viewModel.addReminder(title, notes, amt, cur, due)
+                                onDeleteTransaction = { txId ->
+                                    viewModel.deleteTransaction(txId)
                                 },
-                                onToggleReminder = { viewModel.toggleReminderDone(it) },
-                                onDeleteReminder = { viewModel.deleteReminder(it) },
+                                onCreateGoal = { n, t, cur -> viewModel.createSavingsGoal(n, t, cur) },
+                                onUpdateGoal = { id, n, t -> viewModel.updateSavingsGoal(id, n, t) },
+                                onDeleteGoal = { viewModel.deleteSavingsGoal(it) },
+                                onRecordAllocation = { viewModel.recordGoalAllocation(it) },
+                                onUpdateAllocation = { viewModel.updateGoalAllocation(it) },
+                                onDeleteAllocation = { viewModel.deleteGoalAllocation(it) },
+                                onAddBudget = { cat, amt, cur -> viewModel.addBudget(cat, amt, cur) },
+                                onUpdateBudget = { id, cat, amt -> viewModel.updateBudget(id, cat, amt) },
+                                onDeleteBudget = { viewModel.deleteBudget(it) },
                                 onExportBackup = { uri, pass ->
                                     viewModel.exportBackup(uri, pass, strings.backupSuccessMsg)
                                 },
@@ -706,40 +753,21 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 onUserNameChange = { viewModel.setUserName(it) },
                                 onEnablePin = { viewModel.enablePin(it) },
                                 onDisablePin = { viewModel.disablePin() },
-                                onDailyAutomationChange = { viewModel.setDailyAutomationEnabled(it) }
+                                onResetAccountData = {
+                                    viewModel.resetAccountData(strings.accountDataResetMsg) {
+                                        profileSubScreen = MoreSubScreen.HUB
+                                        selectedAccountId = null
+                                        currentTab = MainTab.HOME
+                                    }
+                                },
+                                onDeleteUserAccount = {
+                                    isDeletingAccount = true
+                                }
                             )
                         }
                     }
                 }
             }
-        }
-    }
-
-    entrySheetMode?.let { activeMode ->
-        if (accounts.isNotEmpty() && (activeMode == EntryMode.TRANSFER || activeMode == EntryMode.ADJUSTMENT)) {
-            TransactionEntrySheet(
-                initialMode = activeMode,
-                preselectedAccountId = entryPreselectedAccountId,
-                accounts = accounts,
-                categories = categories,
-                onDismiss = { entrySheetMode = null },
-                onCreateCategory = { name, type, onCreated ->
-                    viewModel.createCustomCategory(name, type, onCreated)
-                },
-                onSaveReceiptUri = { uri -> viewModel.saveReceiptFromUri(uri) },
-                onSubmitIncome = { req ->
-                    viewModel.addIncome(req) { entrySheetMode = null }
-                },
-                onSubmitExpense = { req ->
-                    viewModel.addExpense(req) { entrySheetMode = null }
-                },
-                onSubmitTransfer = { req ->
-                    viewModel.transfer(req) { entrySheetMode = null }
-                },
-                onSubmitAdjustment = { req ->
-                    viewModel.adjustBalance(req) { entrySheetMode = null }
-                }
-            )
         }
     }
 }

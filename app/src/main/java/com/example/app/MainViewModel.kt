@@ -23,6 +23,9 @@ import com.example.core.financialengine.CurrencyTotals
 import com.example.core.financialengine.CustodyOperationRequest
 import com.example.core.financialengine.CustodyPersonSummary
 import com.example.core.financialengine.DefaultFinancialTransactionService
+import com.example.core.financialengine.EditAccountRequest
+import com.example.core.financialengine.EditGoalAllocationRequest
+import com.example.core.financialengine.EditLoanPaymentRequest
 import com.example.core.financialengine.EditLoanRequest
 import com.example.core.financialengine.ExpenseRequest
 import com.example.core.financialengine.FinancialReportSummary
@@ -36,8 +39,13 @@ import com.example.core.financialengine.RecurringRuleRequest
 import com.example.core.financialengine.SavingsGoalSummary
 import com.example.core.financialengine.TransactionWithDetails
 import com.example.core.financialengine.TransferRequest
-import com.example.core.notifications.HisabNotificationHelper
+import com.example.core.financialengine.UpdateCashflowTransactionRequest
+import com.example.core.firebase.FirebaseSyncRepository
+import com.example.core.firebase.signOutGoogle
 import com.example.data.repository.DailyHisabRepository
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -134,16 +142,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            HisabNotificationHelper.ensureChannels(getApplication())
             txService.ensureSeeded()
-            txService.processDueRecurringRules()
             prefs.prefsFlow.collect { state ->
                 if (!_prefsLoaded.value) {
                     _isUnlocked.value = !state.pinEnabled
                     _prefsLoaded.value = true
-                    if (state.dailyAutomationEnabled) {
-                        HisabNotificationHelper.scheduleDailyAutomationCheck(getApplication())
-                    }
                 }
             }
         }
@@ -234,6 +237,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateAccount(request: EditAccountRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateAccount(request)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Failed to update account") }
+        }
+    }
+
+    fun deleteAccount(accountId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteAccount(accountId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Cannot delete account") }
+        }
+    }
+
     fun setAccountArchived(accountId: String, archived: Boolean, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             txService.setAccountArchived(accountId, archived)
@@ -290,6 +309,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateCashflowTransaction(request: UpdateCashflowTransactionRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateCashflowTransaction(request)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update entry") }
+        }
+    }
+
+    fun deleteTransaction(transactionId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteTransaction(transactionId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete entry") }
+        }
+    }
+
     fun transfer(request: TransferRequest, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             txService.transfer(request)
@@ -338,6 +373,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reverseLoan(loanId: String, reason: String = "Loan reversed", onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.reverseLoan(loanId, reason)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not reverse loan") }
+        }
+    }
+
+    fun deleteLoan(loanId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteLoan(loanId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete loan") }
+        }
+    }
+
+    fun updateLoanPayment(request: EditLoanPaymentRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateLoanPayment(request)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update payment") }
+        }
+    }
+
+    fun reverseLoanPayment(paymentId: String, reason: String = "Payment reversed", onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.reverseLoanPayment(paymentId, reason)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not undo payment") }
+        }
+    }
+
+    fun deleteLoanPayment(paymentId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteLoanPayment(paymentId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete payment") }
+        }
+    }
+
     fun createCustodyPerson(
         name: String,
         contactRef: String?,
@@ -382,6 +457,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateSavingsGoal(goalId: String, name: String, targetMinor: Long, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateSavingsGoal(goalId, name, targetMinor)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update savings goal") }
+        }
+    }
+
+    fun deleteSavingsGoal(goalId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteSavingsGoal(goalId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete savings goal") }
+        }
+    }
+
     fun recordGoalAllocation(request: GoalAllocationRequest, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             txService.recordGoalAllocation(request)
@@ -390,72 +481,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateGoalAllocation(request: EditGoalAllocationRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateGoalAllocation(request)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update allocation") }
+        }
+    }
+
+    fun deleteGoalAllocation(allocationId: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.deleteGoalAllocation(allocationId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete allocation") }
+        }
+    }
+
     fun addBudget(categoryId: String, amountMinor: Long, currencyCode: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.addBudget(categoryId, amountMinor, currencyCode)
-            onDone()
-        }
-    }
-
-    fun deleteBudget(budgetId: String) {
-        viewModelScope.launch { repository.deleteBudget(budgetId) }
-    }
-
-    fun addReminder(
-        title: String,
-        notes: String?,
-        amountMinor: Long?,
-        currencyCode: String,
-        dueDate: Long,
-        onDone: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            val reminder = repository.addReminder(title, notes, amountMinor, currencyCode, dueDate)
-            if (userPrefs.value.dailyAutomationEnabled) {
-                HisabNotificationHelper.scheduleReminderAlarm(getApplication(), reminder.id, dueDate)
-            }
-            onDone()
-        }
-    }
-
-    fun toggleReminderDone(reminder: ReminderEntity) {
-        viewModelScope.launch { repository.toggleReminderDone(reminder) }
-    }
-
-    fun deleteReminder(id: String) {
-        viewModelScope.launch { repository.deleteReminder(id) }
-    }
-
-    fun createRecurringRule(request: RecurringRuleRequest, onDone: () -> Unit = {}) {
-        viewModelScope.launch {
-            txService.createRecurringRule(request)
+            txService.addBudget(categoryId, amountMinor, currencyCode)
                 .onSuccess { onDone() }
-                .onFailure { emitMessage(it.message ?: "Could not create recurring rule") }
+                .onFailure { emitMessage(it.message ?: "Could not add budget") }
         }
     }
 
-    fun toggleRecurringRule(id: String, isActive: Boolean) {
-        viewModelScope.launch { txService.setRecurringRuleActive(id, isActive) }
-    }
-
-    fun deleteRecurringRule(id: String) {
-        viewModelScope.launch { txService.deleteRecurringRule(id) }
-    }
-
-    fun runDueRecurringRulesNow(onResult: (Int) -> Unit = {}) {
+    fun updateBudget(budgetId: String, categoryId: String, amountMinor: Long, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            txService.processDueRecurringRules()
-                .onSuccess { onResult(it) }
-                .onFailure { emitMessage(it.message ?: "Recurring check failed") }
+            txService.updateBudget(budgetId, categoryId, amountMinor)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update budget") }
         }
     }
 
-    fun setDailyAutomationEnabled(enabled: Boolean) {
+    fun deleteBudget(budgetId: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
-            prefs.setDailyAutomationEnabled(enabled)
-            if (enabled) {
-                HisabNotificationHelper.scheduleDailyAutomationCheck(getApplication())
-            }
+            txService.deleteBudget(budgetId)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not delete budget") }
         }
     }
 
@@ -482,6 +544,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             backupService.restoreFromUri(uri, passphrase)
                 .onSuccess { emitMessage("$successMsg ($it)") }
                 .onFailure { emitMessage(it.message ?: "Restore failed — check passphrase or file") }
+        }
+    }
+
+    fun resetAccountData(successMsg: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val appCtx = getApplication<Application>()
+            if (Firebase.auth.currentUser != null) {
+                val syncRepo = FirebaseSyncRepository(appCtx, db)
+                syncRepo.wipeCloudUserData(deleteUserProfileDoc = false)
+            }
+            txService.resetAccountData(userPrefs.value.currencyCode)
+                .onSuccess {
+                    emitMessage(successMsg)
+                    onDone()
+                }
+                .onFailure { emitMessage(it.message ?: "Failed to reset account data") }
+        }
+    }
+
+    fun deleteAccountCompletely(successMsg: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            val appCtx = getApplication<Application>()
+            val currentUser = Firebase.auth.currentUser
+            if (currentUser != null) {
+                val syncRepo = FirebaseSyncRepository(appCtx, db)
+                syncRepo.wipeCloudUserData(deleteUserProfileDoc = true)
+                runCatching { currentUser.delete().await() }
+                runCatching { signOutGoogle(appCtx) }
+            }
+            txService.wipeLocalDataForAccountDeletion()
+                .onSuccess {
+                    prefs.clearAllPreferences()
+                    _isUnlocked.value = true
+                    emitMessage(successMsg)
+                    onDone()
+                }
+                .onFailure { emitMessage(it.message ?: "Failed to delete account") }
         }
     }
 

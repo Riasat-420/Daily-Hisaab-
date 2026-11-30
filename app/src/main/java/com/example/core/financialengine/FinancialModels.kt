@@ -117,6 +117,44 @@ data class RecurringRuleRequest(
     val nextDate: Long
 )
 
+data class UpdateCashflowTransactionRequest(
+    val transactionId: String,
+    /** EXPENSE or INCOME */
+    val type: String,
+    val accountId: String,
+    val categoryId: String,
+    val amountMinor: Long,
+    val description: String,
+    val transactionDate: Long,
+    val receiptLocalPath: String? = null
+)
+
+data class EditLoanPaymentRequest(
+    val paymentId: String,
+    val accountId: String,
+    val principalAmountMinor: Long,
+    val interestAmountMinor: Long = 0L,
+    val feeAmountMinor: Long = 0L,
+    val notes: String? = null,
+    val paymentDate: Long = System.currentTimeMillis()
+)
+
+data class EditAccountRequest(
+    val accountId: String,
+    val name: String,
+    val subtype: String,
+    val openingBalanceMinor: Long
+)
+
+data class EditGoalAllocationRequest(
+    val allocationId: String,
+    val accountId: String,
+    val amountMinor: Long,
+    /** ALLOCATE or RELEASE */
+    val allocationType: String,
+    val note: String? = null
+)
+
 // =========================================================================
 // Derived Financial Read Models (Never calculated in UI screens)
 // =========================================================================
@@ -165,7 +203,8 @@ data class CustodyPersonSummary(
 data class SavingsGoalSummary(
     val goal: SavingsGoalEntity,
     val allocatedMinor: Long,
-    val progressFraction: Float
+    val progressFraction: Float,
+    val allocations: List<com.example.core.database.GoalAllocationEntity> = emptyList()
 )
 
 data class BudgetSummary(

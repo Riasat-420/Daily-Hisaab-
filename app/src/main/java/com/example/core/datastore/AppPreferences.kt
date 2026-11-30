@@ -109,6 +109,10 @@ class AppPreferences(private val context: Context) {
         context.hisabDataStore.edit { it[Keys.DAILY_AUTOMATION] = enabled }
     }
 
+    suspend fun clearAllPreferences() {
+        context.hisabDataStore.edit { it.clear() }
+    }
+
     private fun hashPin(pin: String): String {
         val salted = "daily_hisab_pin_v1::$pin"
         val digest = MessageDigest.getInstance("SHA-256").digest(salted.toByteArray(Charsets.UTF_8))

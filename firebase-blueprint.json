@@ -148,7 +148,7 @@
         "principalMinor": { "type": "integer" },
         "dueDate": { "type": "integer" },
         "notes": { "type": "string" },
-        "status": { "type": "string", "enum": ["ACTIVE", "SETTLED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SETTLED", "REVERSED"] },
         "accountId": { "type": "string" },
         "initialTransactionId": { "type": "string" },
         "payments": { "type": "array", "items": { "type": "object" } },

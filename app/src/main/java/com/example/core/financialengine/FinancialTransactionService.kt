@@ -31,26 +31,44 @@ interface FinancialTransactionService {
     suspend fun createStarterAccounts(baseCurrency: String, openingCashMinor: Long)
     suspend fun createAccount(name: String, subtype: String, currencyCode: String, openingBalanceMinor: Long): Result<AccountEntity>
     suspend fun renameAccount(accountId: String, newName: String): Result<Unit>
+    suspend fun updateAccount(request: EditAccountRequest): Result<AccountEntity>
+    suspend fun deleteAccount(accountId: String): Result<Unit>
     suspend fun setAccountArchived(accountId: String, archived: Boolean): Result<Unit>
     suspend fun createCustomCategory(name: String, type: String): Result<CategoryEntity>
     suspend fun addIncome(request: IncomeRequest): Result<TransactionEntity>
     suspend fun addExpense(request: ExpenseRequest): Result<TransactionEntity>
+    suspend fun updateCashflowTransaction(request: UpdateCashflowTransactionRequest): Result<TransactionEntity>
+    suspend fun deleteTransaction(transactionId: String): Result<Unit>
     suspend fun transfer(request: TransferRequest): Result<TransactionEntity>
     suspend fun borrowMoney(request: BorrowRequest): Result<TransactionEntity>
     suspend fun lendMoney(request: LendRequest): Result<TransactionEntity>
     suspend fun repayLoan(request: LoanPaymentRequest): Result<TransactionEntity>
     suspend fun updateLoan(request: EditLoanRequest): Result<LoanEntity>
+    suspend fun reverseLoan(loanId: String, reason: String): Result<TransactionEntity>
+    suspend fun deleteLoan(loanId: String): Result<Unit>
+    suspend fun updateLoanPayment(request: EditLoanPaymentRequest): Result<LoanPaymentEntity>
+    suspend fun reverseLoanPayment(paymentId: String, reason: String): Result<Unit>
+    suspend fun deleteLoanPayment(paymentId: String): Result<Unit>
     suspend fun adjustBalance(request: BalanceAdjustmentRequest): Result<TransactionEntity>
     suspend fun createCustodyPerson(name: String, contactRef: String?, currencyCode: String, notes: String?): Result<CustodyPersonEntity>
     suspend fun updateCustodyPerson(personId: String, name: String, contactRef: String?, notes: String?): Result<CustodyPersonEntity>
     suspend fun recordCustodyOperation(request: CustodyOperationRequest): Result<TransactionEntity>
     suspend fun createSavingsGoal(name: String, targetMinor: Long, currencyCode: String): Result<SavingsGoalEntity>
+    suspend fun updateSavingsGoal(goalId: String, name: String, targetMinor: Long): Result<SavingsGoalEntity>
+    suspend fun deleteSavingsGoal(goalId: String): Result<Unit>
     suspend fun recordGoalAllocation(request: GoalAllocationRequest): Result<GoalAllocationEntity>
+    suspend fun updateGoalAllocation(request: EditGoalAllocationRequest): Result<GoalAllocationEntity>
+    suspend fun deleteGoalAllocation(allocationId: String): Result<Unit>
+    suspend fun addBudget(categoryId: String, amountMinor: Long, currencyCode: String): Result<com.example.core.database.BudgetEntity>
+    suspend fun updateBudget(budgetId: String, categoryId: String, amountMinor: Long): Result<com.example.core.database.BudgetEntity>
+    suspend fun deleteBudget(budgetId: String): Result<Unit>
     suspend fun reverseTransaction(transactionId: String, reason: String): Result<TransactionEntity>
     suspend fun createRecurringRule(request: RecurringRuleRequest): Result<RecurringRuleEntity>
     suspend fun setRecurringRuleActive(id: String, isActive: Boolean)
     suspend fun deleteRecurringRule(id: String)
     suspend fun processDueRecurringRules(now: Long = System.currentTimeMillis()): Result<Int>
+    suspend fun resetAccountData(baseCurrency: String): Result<Unit>
+    suspend fun wipeLocalDataForAccountDeletion(): Result<Unit>
 }
 
 class DefaultFinancialTransactionService(
@@ -216,7 +234,7 @@ class DefaultFinancialTransactionService(
             if (existingUserAccounts.isEmpty()) {
                 val cashAccount = AccountEntity(
                     id = newId(),
-                    name = "Cash in Hand",
+                    name = "Cash",
                     accountType = "ASSET",
                     subtype = "CASH",
                     currencyCode = baseCurrency,
@@ -225,9 +243,9 @@ class DefaultFinancialTransactionService(
                     createdAt = now,
                     updatedAt = now
                 )
-                val bankAccount = AccountEntity(
+                val digitalAccount = AccountEntity(
                     id = newId(),
-                    name = "Bank Account",
+                    name = "Bank / Easypaisa",
                     accountType = "ASSET",
                     subtype = "BANK",
                     currencyCode = baseCurrency,
@@ -236,25 +254,13 @@ class DefaultFinancialTransactionService(
                     createdAt = now + 1,
                     updatedAt = now + 1
                 )
-                val walletAccount = AccountEntity(
-                    id = newId(),
-                    name = "Easypaisa / JazzCash",
-                    accountType = "ASSET",
-                    subtype = "MOBILE_WALLET",
-                    currencyCode = baseCurrency,
-                    openingBalanceMinor = 0L,
-                    isSystemAccount = false,
-                    createdAt = now + 2,
-                    updatedAt = now + 2
-                )
                 db.accountDao().insertAccount(cashAccount)
-                db.accountDao().insertAccount(bankAccount)
-                db.accountDao().insertAccount(walletAccount)
+                db.accountDao().insertAccount(digitalAccount)
                 logAudit(
                     entityType = "ACCOUNT",
                     entityId = cashAccount.id,
                     action = "INITIALIZE",
-                    summary = "Initialized starter Cash, Bank, and Mobile Wallet accounts",
+                    summary = "Initialized default Cash and Bank / Easypaisa accounts",
                     newMinor = openingCashMinor
                 )
             }
@@ -309,6 +315,57 @@ class DefaultFinancialTransactionService(
                 summary = "Renamed account '${acc.name}' to '$trimmed'"
             )
             enqueueSync("ACCOUNT", accountId, "UPDATE")
+        }
+    }
+
+    override suspend fun updateAccount(request: EditAccountRequest): Result<AccountEntity> = runCatching {
+        val trimmed = request.name.trim()
+        require(trimmed.isNotBlank()) { "Account name cannot be empty" }
+        require(request.openingBalanceMinor >= 0L) { "Opening balance cannot be negative" }
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val existing = db.accountDao().getAccountById(request.accountId) ?: error("Account not found")
+            require(!existing.isSystemAccount) { "System accounts cannot be edited" }
+            val updated = existing.copy(
+                name = trimmed,
+                subtype = request.subtype,
+                openingBalanceMinor = request.openingBalanceMinor,
+                updatedAt = now,
+                version = existing.version + 1,
+                syncStatus = "PENDING"
+            )
+            db.accountDao().updateAccount(updated)
+            logAudit(
+                entityType = "ACCOUNT",
+                entityId = updated.id,
+                action = "UPDATE",
+                summary = "Edited account '${existing.name}' -> '${updated.name}'",
+                previousMinor = existing.openingBalanceMinor,
+                newMinor = updated.openingBalanceMinor,
+                differenceMinor = updated.openingBalanceMinor - existing.openingBalanceMinor
+            )
+            enqueueSync("ACCOUNT", updated.id, "UPDATE")
+            updated
+        }
+    }
+
+    override suspend fun deleteAccount(accountId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val acc = db.accountDao().getAccountById(accountId) ?: error("Account not found")
+            require(!acc.isSystemAccount) { "System accounts cannot be deleted" }
+            val ledgerRefs = db.ledgerDao().countEntriesForAccount(accountId)
+            val loanRefs = db.loanDao().countLoansForAccount(accountId) + db.loanDao().countLoanPaymentsForAccount(accountId)
+            require(ledgerRefs == 0 && loanRefs == 0) {
+                "Account has existing entries or loans. Delete/move those entries first or Archive this account."
+            }
+            db.accountDao().deleteAccountById(accountId)
+            logAudit(
+                entityType = "ACCOUNT",
+                entityId = accountId,
+                action = "DELETE",
+                summary = "Deleted account '${acc.name}'"
+            )
+            enqueueSync("ACCOUNT", accountId, "DELETE")
         }
     }
 
@@ -391,6 +448,99 @@ class DefaultFinancialTransactionService(
             postBalancedTransaction(tx, entries, "EXPENSE", "Posted expense from ${account.name}")
             attachReceiptIfPresent(tx.id, request.receiptLocalPath)
             tx
+        }
+    }
+
+    override suspend fun updateCashflowTransaction(request: UpdateCashflowTransactionRequest): Result<TransactionEntity> = runCatching {
+        require(request.amountMinor > 0L) { "Amount must be positive" }
+        require(request.type == "EXPENSE" || request.type == "INCOME") { "Only Expense and Income entries can be edited here" }
+        db.withTransaction {
+            val existing = db.ledgerDao().getTransactionById(request.transactionId) ?: error("Transaction not found")
+            val account = db.accountDao().getAccountById(request.accountId) ?: error("Account not found")
+            val oldEntries = db.ledgerDao().getEntriesForTransaction(existing.id)
+            val oldAmountMinor = oldEntries.sumOf { it.debitMinor }
+            val now = System.currentTimeMillis()
+
+            val updatedTx = existing.copy(
+                type = request.type,
+                categoryId = request.categoryId,
+                description = request.description.trim().ifBlank { if (request.type == "INCOME") "Income" else "Expense" },
+                transactionDate = request.transactionDate,
+                currencyCode = account.currencyCode,
+                updatedAt = now,
+                version = existing.version + 1,
+                syncStatus = "PENDING"
+            )
+
+            val newEntries = if (request.type == "INCOME") {
+                listOf(
+                    LedgerEntryEntity(newId(), updatedTx.id, account.id, debitMinor = request.amountMinor, creditMinor = 0L),
+                    LedgerEntryEntity(newId(), updatedTx.id, DailyHisabDatabase.SYS_INCOME_ACCOUNT, debitMinor = 0L, creditMinor = request.amountMinor)
+                )
+            } else {
+                listOf(
+                    LedgerEntryEntity(newId(), updatedTx.id, DailyHisabDatabase.SYS_EXPENSE_ACCOUNT, debitMinor = request.amountMinor, creditMinor = 0L),
+                    LedgerEntryEntity(newId(), updatedTx.id, account.id, debitMinor = 0L, creditMinor = request.amountMinor)
+                )
+            }
+
+            assertBalanced(newEntries)
+            db.ledgerDao().deleteLedgerEntriesForTransaction(existing.id)
+            db.ledgerDao().updateTransaction(updatedTx)
+            db.ledgerDao().insertLedgerEntries(newEntries)
+
+            db.ledgerDao().deleteAttachmentsForTransaction(existing.id)
+            attachReceiptIfPresent(updatedTx.id, request.receiptLocalPath)
+
+            logAudit(
+                entityType = "TRANSACTION",
+                entityId = updatedTx.id,
+                action = "UPDATE",
+                summary = "Edited ${updatedTx.type.lowercase()} '${updatedTx.description.orEmpty()}' (${account.name})",
+                previousMinor = oldAmountMinor,
+                newMinor = request.amountMinor,
+                differenceMinor = request.amountMinor - oldAmountMinor
+            )
+            enqueueSync("TRANSACTION", updatedTx.id, "UPDATE")
+            updatedTx
+        }
+    }
+
+    override suspend fun deleteTransaction(transactionId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val existing = db.ledgerDao().getTransactionById(transactionId) ?: error("Transaction not found")
+            val oldEntries = db.ledgerDao().getEntriesForTransaction(existing.id)
+            val oldAmountMinor = oldEntries.sumOf { it.debitMinor }
+
+            // If this transaction is linked to a loan payment, remove that payment & recalculate loan status
+            val linkedPayment = db.loanDao().getPaymentByTransactionId(existing.id)
+            if (linkedPayment != null) {
+                db.loanDao().deleteLoanPaymentById(linkedPayment.id)
+                recomputeLoanStatus(linkedPayment.loanId)
+            }
+
+            // Also delete any reversal transactions referencing this transaction
+            val reversals = db.ledgerDao().getReversalsForTransaction(existing.id)
+            for (rev in reversals) {
+                db.ledgerDao().deleteLedgerEntriesForTransaction(rev.id)
+                db.ledgerDao().deleteTransactionById(rev.id)
+                enqueueSync("TRANSACTION", rev.id, "DELETE")
+            }
+
+            // Respect ForeignKey.RESTRICT: delete ledger_entries before parent transaction
+            db.ledgerDao().deleteLedgerEntriesForTransaction(existing.id)
+            db.ledgerDao().deleteTransactionById(existing.id)
+
+            logAudit(
+                entityType = "TRANSACTION",
+                entityId = existing.id,
+                action = "DELETE",
+                summary = "Deleted ${existing.type.lowercase()} '${existing.description.orEmpty()}'",
+                previousMinor = oldAmountMinor,
+                newMinor = 0L,
+                differenceMinor = -oldAmountMinor
+            )
+            enqueueSync("TRANSACTION", existing.id, "DELETE")
         }
     }
 
@@ -664,7 +814,7 @@ class DefaultFinancialTransactionService(
                 principalMinor = request.principalMinor,
                 dueDate = request.dueDate,
                 notes = request.notes?.trim()?.ifEmpty { null },
-                status = if (request.principalMinor == paidPrincipal) "SETTLED" else "ACTIVE",
+                status = if (loan.status == "REVERSED") "REVERSED" else if (request.principalMinor == paidPrincipal) "SETTLED" else "ACTIVE",
                 updatedAt = now,
                 syncStatus = "PENDING"
             )
@@ -681,6 +831,286 @@ class DefaultFinancialTransactionService(
             enqueueSync("LOAN", loan.id, "UPDATE")
             updatedLoan
         }
+    }
+
+    override suspend fun reverseLoan(loanId: String, reason: String): Result<TransactionEntity> = runCatching {
+        db.withTransaction {
+            val loan = db.loanDao().getLoanById(loanId) ?: error("Loan not found")
+            require(loan.status == "ACTIVE") { "Only active loans can be reversed" }
+            val existingPayments = db.loanDao().getPaymentsForLoan(loan.id)
+            val paidPrincipal = existingPayments.sumOf { it.principalAmountMinor }
+            val remaining = (loan.principalMinor - paidPrincipal).coerceAtLeast(0L)
+            require(remaining > 0L) { "No remaining loan balance to reverse" }
+
+            val now = System.currentTimeMillis()
+            val tx = TransactionEntity(
+                id = newId(),
+                type = "REVERSAL",
+                categoryId = null,
+                description = "Reversed ${loan.direction.lowercase()} loan · ${loan.personName}",
+                transactionDate = now,
+                currencyCode = loan.currencyCode,
+                status = "POSTED",
+                reversedTransactionId = loan.initialTransactionId,
+                createdAt = now,
+                updatedAt = now
+            )
+
+            // Post equal opposite legs for remaining exposure so account balance restores cleanly
+            val entries = if (loan.direction == "BORROWED") {
+                listOf(
+                    LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_LIABILITY, debitMinor = remaining, creditMinor = 0L),
+                    LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = 0L, creditMinor = remaining)
+                )
+            } else {
+                listOf(
+                    LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = remaining, creditMinor = 0L),
+                    LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_RECEIVABLE, debitMinor = 0L, creditMinor = remaining)
+                )
+            }
+
+            assertBalanced(entries)
+            db.ledgerDao().insertTransaction(tx)
+            db.ledgerDao().insertLedgerEntries(entries)
+
+            db.loanDao().updateLoan(
+                loan.copy(
+                    status = "REVERSED",
+                    updatedAt = now,
+                    syncStatus = "PENDING"
+                )
+            )
+
+            logAudit(
+                entityType = "LOAN",
+                entityId = loan.id,
+                action = "LOAN_REVERSAL",
+                summary = "Reversed ${loan.direction.lowercase()} loan for ${loan.personName}",
+                previousMinor = remaining,
+                newMinor = 0L,
+                differenceMinor = -remaining,
+                reason = reason.ifBlank { "Loan reversed by user" }
+            )
+            enqueueSync("TRANSACTION", tx.id, "INSERT")
+            enqueueSync("LOAN", loan.id, "UPDATE")
+            tx
+        }
+    }
+
+    override suspend fun deleteLoan(loanId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val loan = db.loanDao().getLoanById(loanId) ?: error("Loan not found")
+            val payments = db.loanDao().getPaymentsForLoan(loan.id)
+            val txIdsToDelete = linkedSetOf<String>()
+            txIdsToDelete += loan.initialTransactionId
+            payments.forEach { txIdsToDelete += it.transactionId }
+            // Include any reversal transactions referencing initial or payment transactions
+            val extraReversals = txIdsToDelete.flatMap { db.ledgerDao().getReversalsForTransaction(it) }
+            extraReversals.forEach { txIdsToDelete += it.id }
+
+            // Delete child payments first (RESTRICT FK on loans)
+            db.loanDao().deletePaymentsForLoan(loan.id)
+            db.loanDao().deleteLoanById(loan.id)
+
+            // Delete all linked ledger entries and transactions to cleanly recalculate account balances
+            for (txId in txIdsToDelete) {
+                db.ledgerDao().deleteLedgerEntriesForTransaction(txId)
+                db.ledgerDao().deleteTransactionById(txId)
+                enqueueSync("TRANSACTION", txId, "DELETE")
+            }
+
+            logAudit(
+                entityType = "LOAN",
+                entityId = loan.id,
+                action = "DELETE",
+                summary = "Deleted ${loan.direction.lowercase()} loan for ${loan.personName}",
+                previousMinor = loan.principalMinor,
+                newMinor = 0L,
+                differenceMinor = -loan.principalMinor
+            )
+            enqueueSync("LOAN", loan.id, "DELETE")
+        }
+    }
+
+    override suspend fun updateLoanPayment(request: EditLoanPaymentRequest): Result<LoanPaymentEntity> = runCatching {
+        require(request.principalAmountMinor > 0L) { "Principal payment must be positive" }
+        require(request.interestAmountMinor >= 0L && request.feeAmountMinor >= 0L) { "Interest/fees cannot be negative" }
+        db.withTransaction {
+            val existing = db.loanDao().getPaymentById(request.paymentId) ?: error("Loan payment not found")
+            val loan = db.loanDao().getLoanById(existing.loanId) ?: error("Loan not found")
+            val account = db.accountDao().getAccountById(request.accountId) ?: error("Account not found")
+            require(loan.currencyCode == account.currencyCode) {
+                "Account currency must match loan currency (${loan.currencyCode})"
+            }
+
+            val otherPaid = db.loanDao().getPaymentsForLoan(loan.id)
+                .filter { it.id != existing.id }
+                .sumOf { it.principalAmountMinor }
+            val maxAllowed = (loan.principalMinor - otherPaid).coerceAtLeast(0L)
+            require(request.principalAmountMinor <= maxAllowed) {
+                "Principal payment exceeds remaining loan principal"
+            }
+
+            val now = System.currentTimeMillis()
+            val extraCharges = request.interestAmountMinor + request.feeAmountMinor
+            val totalCash = request.principalAmountMinor + extraCharges
+            val tx = db.ledgerDao().getTransactionById(existing.transactionId)
+
+            val updatedEntries = mutableListOf<LedgerEntryEntity>()
+            val targetTxId = tx?.id ?: existing.transactionId
+            if (loan.direction == "BORROWED") {
+                updatedEntries += LedgerEntryEntity(newId(), targetTxId, DailyHisabDatabase.SYS_LOAN_LIABILITY, debitMinor = request.principalAmountMinor, creditMinor = 0L)
+                if (extraCharges > 0L) {
+                    updatedEntries += LedgerEntryEntity(newId(), targetTxId, DailyHisabDatabase.SYS_EXPENSE_ACCOUNT, debitMinor = extraCharges, creditMinor = 0L)
+                }
+                updatedEntries += LedgerEntryEntity(newId(), targetTxId, account.id, debitMinor = 0L, creditMinor = totalCash)
+            } else {
+                updatedEntries += LedgerEntryEntity(newId(), targetTxId, account.id, debitMinor = totalCash, creditMinor = 0L)
+                updatedEntries += LedgerEntryEntity(newId(), targetTxId, DailyHisabDatabase.SYS_LOAN_RECEIVABLE, debitMinor = 0L, creditMinor = request.principalAmountMinor)
+                if (extraCharges > 0L) {
+                    updatedEntries += LedgerEntryEntity(newId(), targetTxId, DailyHisabDatabase.SYS_INCOME_ACCOUNT, debitMinor = 0L, creditMinor = extraCharges)
+                }
+            }
+            assertBalanced(updatedEntries)
+
+            if (tx != null) {
+                db.ledgerDao().deleteLedgerEntriesForTransaction(tx.id)
+                db.ledgerDao().updateTransaction(
+                    tx.copy(
+                        transactionDate = request.paymentDate,
+                        updatedAt = now,
+                        version = tx.version + 1,
+                        syncStatus = "PENDING"
+                    )
+                )
+                db.ledgerDao().insertLedgerEntries(updatedEntries)
+                enqueueSync("TRANSACTION", tx.id, "UPDATE")
+            }
+
+            val updatedPayment = existing.copy(
+                principalAmountMinor = request.principalAmountMinor,
+                interestAmountMinor = request.interestAmountMinor,
+                feeAmountMinor = request.feeAmountMinor,
+                accountId = account.id,
+                paymentDate = request.paymentDate,
+                notes = request.notes?.trim()?.ifEmpty { null }
+            )
+            db.loanDao().updateLoanPayment(updatedPayment)
+            recomputeLoanStatus(loan.id)
+
+            logAudit(
+                entityType = "LOAN_PAYMENT",
+                entityId = updatedPayment.id,
+                action = "UPDATE",
+                summary = "Edited loan payment for ${loan.personName}",
+                previousMinor = existing.principalAmountMinor,
+                newMinor = updatedPayment.principalAmountMinor,
+                differenceMinor = updatedPayment.principalAmountMinor - existing.principalAmountMinor
+            )
+            updatedPayment
+        }
+    }
+
+    override suspend fun reverseLoanPayment(paymentId: String, reason: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val payment = db.loanDao().getPaymentById(paymentId) ?: error("Loan payment not found")
+            val loan = db.loanDao().getLoanById(payment.loanId) ?: error("Loan not found")
+            val originalTx = db.ledgerDao().getTransactionById(payment.transactionId)
+
+            if (originalTx != null && originalTx.status != "REVERSED") {
+                val originalEntries = db.ledgerDao().getEntriesForTransaction(originalTx.id)
+                if (originalEntries.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    val reversalTx = TransactionEntity(
+                        id = newId(),
+                        type = "REVERSAL",
+                        categoryId = null,
+                        description = "Reversed loan payment · ${loan.personName}",
+                        transactionDate = now,
+                        currencyCode = originalTx.currencyCode,
+                        status = "POSTED",
+                        reversedTransactionId = originalTx.id,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                    val reversalEntries = originalEntries.map { leg ->
+                        LedgerEntryEntity(
+                            id = newId(),
+                            transactionId = reversalTx.id,
+                            accountId = leg.accountId,
+                            debitMinor = leg.creditMinor,
+                            creditMinor = leg.debitMinor
+                        )
+                    }
+                    assertBalanced(reversalEntries)
+                    db.ledgerDao().updateTransaction(
+                        originalTx.copy(status = "REVERSED", updatedAt = now, version = originalTx.version + 1, syncStatus = "PENDING")
+                    )
+                    db.ledgerDao().insertTransaction(reversalTx)
+                    db.ledgerDao().insertLedgerEntries(reversalEntries)
+                    enqueueSync("TRANSACTION", originalTx.id, "UPDATE")
+                    enqueueSync("TRANSACTION", reversalTx.id, "INSERT")
+                }
+            }
+
+            db.loanDao().deleteLoanPaymentById(payment.id)
+            recomputeLoanStatus(loan.id)
+
+            logAudit(
+                entityType = "LOAN_PAYMENT",
+                entityId = payment.id,
+                action = "LOAN_PAYMENT_REVERSAL",
+                summary = "Reversed loan payment for ${loan.personName}",
+                previousMinor = payment.principalAmountMinor,
+                newMinor = 0L,
+                differenceMinor = -payment.principalAmountMinor,
+                reason = reason.ifBlank { "Payment reversed by user" }
+            )
+        }
+    }
+
+    override suspend fun deleteLoanPayment(paymentId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val payment = db.loanDao().getPaymentById(paymentId) ?: error("Loan payment not found")
+            val loan = db.loanDao().getLoanById(payment.loanId) ?: error("Loan not found")
+
+            db.loanDao().deleteLoanPaymentById(payment.id)
+            val reversals = db.ledgerDao().getReversalsForTransaction(payment.transactionId)
+            for (rev in reversals) {
+                db.ledgerDao().deleteLedgerEntriesForTransaction(rev.id)
+                db.ledgerDao().deleteTransactionById(rev.id)
+                enqueueSync("TRANSACTION", rev.id, "DELETE")
+            }
+            db.ledgerDao().deleteLedgerEntriesForTransaction(payment.transactionId)
+            db.ledgerDao().deleteTransactionById(payment.transactionId)
+            recomputeLoanStatus(loan.id)
+
+            logAudit(
+                entityType = "LOAN_PAYMENT",
+                entityId = payment.id,
+                action = "DELETE",
+                summary = "Deleted loan payment for ${loan.personName}",
+                previousMinor = payment.principalAmountMinor,
+                newMinor = 0L,
+                differenceMinor = -payment.principalAmountMinor
+            )
+            enqueueSync("TRANSACTION", payment.transactionId, "DELETE")
+        }
+    }
+
+    private suspend fun recomputeLoanStatus(loanId: String) {
+        val loan = db.loanDao().getLoanById(loanId) ?: return
+        val now = System.currentTimeMillis()
+        val paid = db.loanDao().getPaymentsForLoan(loanId).sumOf { it.principalAmountMinor }
+        val newStatus = if (loan.status == "REVERSED") {
+            "REVERSED"
+        } else if (paid >= loan.principalMinor) {
+            "SETTLED"
+        } else {
+            "ACTIVE"
+        }
+        db.loanDao().updateLoan(loan.copy(status = newStatus, updatedAt = now, syncStatus = "PENDING"))
+        enqueueSync("LOAN", loan.id, "UPDATE")
     }
 
     override suspend fun adjustBalance(request: BalanceAdjustmentRequest): Result<TransactionEntity> = runCatching {
@@ -872,6 +1302,50 @@ class DefaultFinancialTransactionService(
         goal
     }
 
+    override suspend fun updateSavingsGoal(goalId: String, name: String, targetMinor: Long): Result<SavingsGoalEntity> = runCatching {
+        val trimmed = name.trim()
+        require(trimmed.isNotBlank()) { "Goal name is required" }
+        require(targetMinor > 0L) { "Target amount must be positive" }
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getSavingsGoalById(goalId) ?: error("Savings goal not found")
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                name = trimmed,
+                targetMinor = targetMinor,
+                updatedAt = now,
+                syncStatus = "PENDING"
+            )
+            db.savingsBudgetDao().updateSavingsGoal(updated)
+            logAudit(
+                entityType = "SAVINGS_GOAL",
+                entityId = updated.id,
+                action = "UPDATE",
+                summary = "Edited savings goal '${updated.name}'",
+                previousMinor = existing.targetMinor,
+                newMinor = updated.targetMinor,
+                differenceMinor = updated.targetMinor - existing.targetMinor
+            )
+            enqueueSync("SAVINGS_GOAL", updated.id, "UPDATE")
+            updated
+        }
+    }
+
+    override suspend fun deleteSavingsGoal(goalId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getSavingsGoalById(goalId) ?: error("Savings goal not found")
+            db.savingsBudgetDao().deleteSavingsGoal(goalId)
+            logAudit(
+                entityType = "SAVINGS_GOAL",
+                entityId = goalId,
+                action = "DELETE",
+                summary = "Deleted savings goal '${existing.name}'",
+                previousMinor = existing.targetMinor,
+                newMinor = 0L
+            )
+            enqueueSync("SAVINGS_GOAL", goalId, "DELETE")
+        }
+    }
+
     override suspend fun recordGoalAllocation(request: GoalAllocationRequest): Result<GoalAllocationEntity> = runCatching {
         require(request.amountMinor > 0L) { "Allocation amount must be positive" }
         require(request.allocationType == "ALLOCATE" || request.allocationType == "RELEASE") {
@@ -887,6 +1361,7 @@ class DefaultFinancialTransactionService(
                     "Cannot release more than currently reserved for this goal"
                 }
             }
+            val now = System.currentTimeMillis()
             val allocation = GoalAllocationEntity(
                 id = newId(),
                 goalId = request.goalId,
@@ -894,9 +1369,12 @@ class DefaultFinancialTransactionService(
                 amountMinor = request.amountMinor,
                 allocationType = request.allocationType,
                 note = request.note?.trim()?.ifEmpty { null },
-                createdAt = System.currentTimeMillis()
+                createdAt = now
             )
             db.savingsBudgetDao().insertGoalAllocation(allocation)
+            db.savingsBudgetDao().getSavingsGoalById(request.goalId)?.let { goal ->
+                db.savingsBudgetDao().updateSavingsGoal(goal.copy(updatedAt = now, syncStatus = "PENDING"))
+            }
             logAudit(
                 entityType = "GOAL_ALLOCATION",
                 entityId = allocation.id,
@@ -906,8 +1384,122 @@ class DefaultFinancialTransactionService(
                 newMinor = if (request.allocationType == "ALLOCATE") currentAllocated + request.amountMinor else currentAllocated - request.amountMinor,
                 differenceMinor = if (request.allocationType == "ALLOCATE") request.amountMinor else -request.amountMinor
             )
-            enqueueSync("GOAL_ALLOCATION", allocation.id, "INSERT")
+            enqueueSync("SAVINGS_GOAL", request.goalId, "UPDATE")
             allocation
+        }
+    }
+
+    override suspend fun updateGoalAllocation(request: EditGoalAllocationRequest): Result<GoalAllocationEntity> = runCatching {
+        require(request.amountMinor > 0L) { "Allocation amount must be positive" }
+        require(request.allocationType == "ALLOCATE" || request.allocationType == "RELEASE") {
+            "Allocation type must be ALLOCATE or RELEASE"
+        }
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getGoalAllocationById(request.allocationId) ?: error("Allocation not found")
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                accountId = request.accountId,
+                amountMinor = request.amountMinor,
+                allocationType = request.allocationType,
+                note = request.note?.trim()?.ifEmpty { null }
+            )
+            db.savingsBudgetDao().updateGoalAllocation(updated)
+            db.savingsBudgetDao().getSavingsGoalById(existing.goalId)?.let { goal ->
+                db.savingsBudgetDao().updateSavingsGoal(goal.copy(updatedAt = now, syncStatus = "PENDING"))
+            }
+            logAudit(
+                entityType = "GOAL_ALLOCATION",
+                entityId = updated.id,
+                action = "UPDATE",
+                summary = "Edited goal reservation",
+                previousMinor = existing.amountMinor,
+                newMinor = updated.amountMinor,
+                differenceMinor = updated.amountMinor - existing.amountMinor
+            )
+            enqueueSync("SAVINGS_GOAL", existing.goalId, "UPDATE")
+            updated
+        }
+    }
+
+    override suspend fun deleteGoalAllocation(allocationId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getGoalAllocationById(allocationId) ?: error("Allocation not found")
+            val now = System.currentTimeMillis()
+            db.savingsBudgetDao().deleteGoalAllocationById(allocationId)
+            db.savingsBudgetDao().getSavingsGoalById(existing.goalId)?.let { goal ->
+                db.savingsBudgetDao().updateSavingsGoal(goal.copy(updatedAt = now, syncStatus = "PENDING"))
+            }
+            logAudit(
+                entityType = "GOAL_ALLOCATION",
+                entityId = allocationId,
+                action = "DELETE",
+                summary = "Deleted goal reservation",
+                previousMinor = existing.amountMinor,
+                newMinor = 0L
+            )
+            enqueueSync("SAVINGS_GOAL", existing.goalId, "UPDATE")
+        }
+    }
+
+    override suspend fun addBudget(categoryId: String, amountMinor: Long, currencyCode: String): Result<com.example.core.database.BudgetEntity> = runCatching {
+        require(amountMinor > 0L) { "Budget limit must be positive" }
+        val now = System.currentTimeMillis()
+        val budget = com.example.core.database.BudgetEntity(
+            id = newId(),
+            categoryId = categoryId,
+            amountMinor = amountMinor,
+            currencyCode = currencyCode,
+            period = "MONTHLY",
+            createdAt = now,
+            updatedAt = now
+        )
+        db.withTransaction {
+            db.savingsBudgetDao().insertBudget(budget)
+            logAudit("BUDGET", budget.id, "CREATE", "Added monthly budget", newMinor = amountMinor)
+            enqueueSync("BUDGET", budget.id, "INSERT")
+        }
+        budget
+    }
+
+    override suspend fun updateBudget(budgetId: String, categoryId: String, amountMinor: Long): Result<com.example.core.database.BudgetEntity> = runCatching {
+        require(amountMinor > 0L) { "Budget limit must be positive" }
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getBudgetById(budgetId) ?: error("Budget not found")
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                categoryId = categoryId,
+                amountMinor = amountMinor,
+                updatedAt = now,
+                syncStatus = "PENDING"
+            )
+            db.savingsBudgetDao().updateBudget(updated)
+            logAudit(
+                entityType = "BUDGET",
+                entityId = updated.id,
+                action = "UPDATE",
+                summary = "Edited monthly budget",
+                previousMinor = existing.amountMinor,
+                newMinor = updated.amountMinor,
+                differenceMinor = updated.amountMinor - existing.amountMinor
+            )
+            enqueueSync("BUDGET", updated.id, "UPDATE")
+            updated
+        }
+    }
+
+    override suspend fun deleteBudget(budgetId: String): Result<Unit> = runCatching {
+        db.withTransaction {
+            val existing = db.savingsBudgetDao().getBudgetById(budgetId)
+            db.savingsBudgetDao().deleteBudget(budgetId)
+            logAudit(
+                entityType = "BUDGET",
+                entityId = budgetId,
+                action = "DELETE",
+                summary = "Deleted monthly budget",
+                previousMinor = existing?.amountMinor,
+                newMinor = 0L
+            )
+            enqueueSync("BUDGET", budgetId, "DELETE")
         }
     }
 
@@ -1034,6 +1626,82 @@ class DefaultFinancialTransactionService(
             }
         }
         totalPosted
+    }
+
+    override suspend fun resetAccountData(baseCurrency: String): Result<Unit> = runCatching {
+        ensureSeeded(baseCurrency)
+        db.withTransaction {
+            // Respect all FK constraints: child tables first
+            db.loanDao().deleteAllLoanPayments()
+            db.loanDao().deleteAllLoans()
+            db.custodyDao().deleteAllCustodyTransactions()
+            db.custodyDao().deleteAllCustodyPeople()
+            db.savingsBudgetDao().deleteAllGoalAllocations()
+            db.savingsBudgetDao().deleteAllSavingsGoals()
+            db.savingsBudgetDao().deleteAllBudgets()
+            db.ledgerDao().deleteAllAttachments()
+            db.ledgerDao().deleteAllLedgerEntries()
+            db.ledgerDao().deleteAllTransactions()
+            db.governanceDao().deleteAllReminders()
+            db.governanceDao().deleteAllRecurringRules()
+            db.governanceDao().deleteAllSyncQueue()
+            db.accountDao().deleteAllUserAccounts()
+
+            val now = System.currentTimeMillis()
+            val cashAccount = AccountEntity(
+                id = newId(),
+                name = "Cash",
+                accountType = "ASSET",
+                subtype = "CASH",
+                currencyCode = baseCurrency,
+                openingBalanceMinor = 0L,
+                isSystemAccount = false,
+                createdAt = now,
+                updatedAt = now
+            )
+            val digitalAccount = AccountEntity(
+                id = newId(),
+                name = "Bank / Easypaisa",
+                accountType = "ASSET",
+                subtype = "BANK",
+                currencyCode = baseCurrency,
+                openingBalanceMinor = 0L,
+                isSystemAccount = false,
+                createdAt = now + 1,
+                updatedAt = now + 1
+            )
+            db.accountDao().insertAccount(cashAccount)
+            db.accountDao().insertAccount(digitalAccount)
+
+            logAudit(
+                entityType = "ACCOUNT_DATA",
+                entityId = "reset",
+                action = "RESET_ACCOUNT_DATA",
+                summary = "Reset all financial data and recreated clean default accounts ($baseCurrency)"
+            )
+        }
+    }
+
+    override suspend fun wipeLocalDataForAccountDeletion(): Result<Unit> = runCatching {
+        db.withTransaction {
+            db.loanDao().deleteAllLoanPayments()
+            db.loanDao().deleteAllLoans()
+            db.custodyDao().deleteAllCustodyTransactions()
+            db.custodyDao().deleteAllCustodyPeople()
+            db.savingsBudgetDao().deleteAllGoalAllocations()
+            db.savingsBudgetDao().deleteAllSavingsGoals()
+            db.savingsBudgetDao().deleteAllBudgets()
+            db.ledgerDao().deleteAllAttachments()
+            db.ledgerDao().deleteAllLedgerEntries()
+            db.ledgerDao().deleteAllTransactions()
+            db.governanceDao().deleteAllReminders()
+            db.governanceDao().deleteAllRecurringRules()
+            db.governanceDao().deleteAllSyncQueue()
+            db.governanceDao().deleteAllBackupRecords()
+            db.governanceDao().deleteAllAuditLogs()
+            db.accountDao().deleteAllUserAccounts()
+            db.userDao().deleteAll()
+        }
     }
 
     private suspend fun attachReceiptIfPresent(transactionId: String, localPath: String?) {

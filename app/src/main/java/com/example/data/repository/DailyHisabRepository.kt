@@ -152,7 +152,11 @@ class DailyHisabRepository(
             val loanPayments = byLoan[loan.id].orEmpty()
             val paidPrincipal = loanPayments.sumOf { it.principalAmountMinor }
             val paidExtras = loanPayments.sumOf { it.interestAmountMinor + it.feeAmountMinor }
-            val remaining = (loan.principalMinor - paidPrincipal).coerceAtLeast(0L)
+            val remaining = if (loan.status == "REVERSED") {
+                0L
+            } else {
+                (loan.principalMinor - paidPrincipal).coerceAtLeast(0L)
+            }
             LoanSummary(
                 loan = loan,
                 paidPrincipalMinor = paidPrincipal,
@@ -215,13 +219,19 @@ class DailyHisabRepository(
     ) { goals, allocations ->
         val byGoal = allocations.groupBy { it.goalId }
         goals.map { goal ->
-            val allocated = byGoal[goal.id].orEmpty().sumOf {
+            val goalAllocs = byGoal[goal.id].orEmpty()
+            val allocated = goalAllocs.sumOf {
                 if (it.allocationType == "ALLOCATE") it.amountMinor else -it.amountMinor
             }.coerceAtLeast(0L)
             val progress = if (goal.targetMinor > 0L) {
                 (allocated.toFloat() / goal.targetMinor.toFloat()).coerceIn(0f, 1f)
             } else 0f
-            SavingsGoalSummary(goal = goal, allocatedMinor = allocated, progressFraction = progress)
+            SavingsGoalSummary(
+                goal = goal,
+                allocatedMinor = allocated,
+                progressFraction = progress,
+                allocations = goalAllocs
+            )
         }
     }
 
@@ -281,12 +291,7 @@ class DailyHisabRepository(
         val currencyAccounts = accounts.filter { it.account.currencyCode == effectiveCurrency }
         val totalActual = currencyAccounts.sumOf { it.actualBalanceMinor }
         val totalReserved = currencyAccounts.sumOf { it.reservedForGoalsMinor }
-
-        val currencyCustodies = custodies.filter { it.person.currencyCode == effectiveCurrency }
-        val totalCustodyHeld = currencyCustodies.sumOf { it.physicallyHeldMinor }
-        val totalCustodyPersonalUse = currencyCustodies.sumOf { it.temporaryPersonalUseMinor }
-
-        val availablePersonal = totalActual - totalReserved - totalCustodyHeld
+        val availablePersonal = totalActual - totalReserved
 
         val postedCurrencyTxs = txs.filter {
             it.transaction.currencyCode == effectiveCurrency &&
@@ -303,8 +308,8 @@ class DailyHisabRepository(
             currencyCode = effectiveCurrency,
             totalActualCashMinor = totalActual,
             totalReservedForGoalsMinor = totalReserved,
-            totalCustodyPhysicallyHeldMinor = totalCustodyHeld,
-            totalCustodyPersonalUseMinor = totalCustodyPersonalUse,
+            totalCustodyPhysicallyHeldMinor = 0L,
+            totalCustodyPersonalUseMinor = 0L,
             availablePersonalMinor = availablePersonal,
             monthlyIncomeMinor = monthlyIncome,
             monthlyExpenseMinor = monthlyExpense,

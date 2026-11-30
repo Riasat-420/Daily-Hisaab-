@@ -1,8 +1,6 @@
 package com.example.feature.more
 
-import android.Manifest
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -47,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,7 +59,6 @@ import com.example.core.designsystem.StatusPill
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.LocalIsUrdu
 import com.example.core.localization.MoneyFormatter
-import com.example.core.notifications.HisabNotificationHelper
 import com.example.ui.theme.LocalExtendedColors
 
 @Composable
@@ -228,18 +224,12 @@ fun SettingsScreen(
     onUserNameChange: (String) -> Unit,
     onEnablePin: (String) -> Unit,
     onDisablePin: () -> Unit,
-    onDailyAutomationChange: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val ext = LocalExtendedColors.current
-    val context = LocalContext.current
     var nameInput by remember(prefs.userName) { mutableStateOf(prefs.userName) }
     var showPinDialog by remember { mutableStateOf(false) }
-    var notifGranted by remember { mutableStateOf(HisabNotificationHelper.hasNotificationPermission(context)) }
-    val notifLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { notifGranted = it }
 
     LazyColumn(
         modifier = Modifier
@@ -369,52 +359,6 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.testTag("settings_pin_switch")
                     )
-                }
-            }
-        }
-
-        // Daily Automation & Local Reminder Notifications
-        item {
-            HisabCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.dailyAutomationSetting, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = strings.dailyAutomationHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = prefs.dailyAutomationEnabled,
-                        onCheckedChange = { enabled ->
-                            onDailyAutomationChange(enabled)
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        modifier = Modifier.testTag("settings_automation_switch")
-                    )
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    Spacer(Modifier.height(8.dp))
-                    if (notifGranted) {
-                        StatusPill(
-                            text = strings.notificationPermissionGranted,
-                            containerColor = ext.incomeContainer,
-                            contentColor = ext.income
-                        )
-                    } else {
-                        TextButton(
-                            onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                        ) {
-                            Text(strings.enableNotificationsAction)
-                        }
-                    }
                 }
             }
         }
