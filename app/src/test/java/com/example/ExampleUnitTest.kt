@@ -1,8 +1,15 @@
 package com.example
 
+import com.example.core.database.CategoryEntity
 import com.example.core.database.HisabTypeConverters
+import com.example.core.database.TransactionEntity
 import com.example.core.financialengine.DefaultFinancialTransactionService
+import com.example.core.financialengine.TransactionWithDetails
+import com.example.core.localization.EnStrings
 import com.example.core.localization.MoneyFormatter
+import com.example.core.localization.UrStrings
+import com.example.feature.dashboard.HomeSearchType
+import com.example.feature.dashboard.filterHomeCashflowEntries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,5 +86,88 @@ class ExampleUnitTest {
         val monthlyCal = Calendar.getInstance().apply { timeInMillis = monthlyNext }
         assertEquals(Calendar.FEBRUARY, monthlyCal.get(Calendar.MONTH))
         assertEquals(15, monthlyCal.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test
+    fun `app strings initialize cleanly in English and Urdu`() {
+        assertEquals("Daily Hisab", EnStrings.appName)
+        assertEquals("ڈیلی حساب", UrStrings.appName)
+        assertTrue(EnStrings.homeSearchPlaceholder.isNotBlank())
+        assertTrue(UrStrings.homeSearchPlaceholder.isNotBlank())
+    }
+
+    @Test
+    fun `home cashflow search filters expense and income by keyword and category`() {
+        val now = 1_764_428_000_000L
+        val foodCat = CategoryEntity("cat_food", "Food & Groceries", "EXPENSE", null, "food", true, now, now)
+        val salaryCat = CategoryEntity("cat_salary", "Salary", "INCOME", null, "salary", true, now, now)
+        val customCat = CategoryEntity("cat_gym", "Gym Membership", "EXPENSE", null, "custom", false, now, now)
+
+        val sampleTransactions = listOf(
+            TransactionWithDetails(
+                transaction = TransactionEntity("tx1", "EXPENSE", "cat_food", "Biryani lunch", now, "PKR", "POSTED", null, now, now),
+                entries = emptyList(),
+                primaryAmountMinor = 120_000L,
+                primaryAccountName = "Cash",
+                secondaryAccountName = null,
+                category = foodCat,
+                isBalanced = true
+            ),
+            TransactionWithDetails(
+                transaction = TransactionEntity("tx2", "INCOME", "cat_salary", "November payroll", now, "PKR", "POSTED", null, now, now),
+                entries = emptyList(),
+                primaryAmountMinor = 15_000_000L,
+                primaryAccountName = "Meezan Bank",
+                secondaryAccountName = null,
+                category = salaryCat,
+                isBalanced = true
+            ),
+            TransactionWithDetails(
+                transaction = TransactionEntity("tx3", "EXPENSE", "cat_gym", "Monthly pass", now, "PKR", "POSTED", null, now, now),
+                entries = emptyList(),
+                primaryAmountMinor = 500_000L,
+                primaryAccountName = "JazzCash",
+                secondaryAccountName = null,
+                category = customCat,
+                isBalanced = true
+            ),
+            TransactionWithDetails(
+                transaction = TransactionEntity("tx4", "TRANSFER", null, "Cash to bank", now, "PKR", "POSTED", null, now, now),
+                entries = emptyList(),
+                primaryAmountMinor = 200_000L,
+                primaryAccountName = "Cash",
+                secondaryAccountName = "Meezan Bank",
+                category = null,
+                isBalanced = true
+            )
+        )
+
+        // Excludes TRANSFER entries even when query matches
+        val allCashflow = filterHomeCashflowEntries(sampleTransactions, "", HomeSearchType.ALL, null)
+        assertEquals(listOf("tx1", "tx2", "tx3"), allCashflow.map { it.transaction.id })
+
+        // Keyword match against description
+        val biryani = filterHomeCashflowEntries(sampleTransactions, "biryani", HomeSearchType.ALL, null)
+        assertEquals(listOf("tx1"), biryani.map { it.transaction.id })
+
+        // Keyword match against localized category name (both English and Urdu)
+        val groceriesEn = filterHomeCashflowEntries(sampleTransactions, "groceries", HomeSearchType.ALL, null)
+        assertEquals(listOf("tx1"), groceriesEn.map { it.transaction.id })
+        val salaryUr = filterHomeCashflowEntries(sampleTransactions, "تنخواہ", HomeSearchType.ALL, null, UrStrings)
+        assertEquals(listOf("tx2"), salaryUr.map { it.transaction.id })
+
+        // Keyword match against custom category name
+        val gym = filterHomeCashflowEntries(sampleTransactions, "gym", HomeSearchType.ALL, null)
+        assertEquals(listOf("tx3"), gym.map { it.transaction.id })
+
+        // Filter by category chip
+        val byCategory = filterHomeCashflowEntries(sampleTransactions, "", HomeSearchType.ALL, "cat_salary")
+        assertEquals(listOf("tx2"), byCategory.map { it.transaction.id })
+
+        // Filter by type + keyword combined
+        val expenseCash = filterHomeCashflowEntries(sampleTransactions, "cash", HomeSearchType.EXPENSE, null)
+        assertEquals(listOf("tx1", "tx3"), expenseCash.map { it.transaction.id })
+        val incomeOnly = filterHomeCashflowEntries(sampleTransactions, "", HomeSearchType.INCOME, null)
+        assertEquals(listOf("tx2"), incomeOnly.map { it.transaction.id })
     }
 }

@@ -83,6 +83,9 @@ interface CoreConfigDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCategory(category: CategoryEntity)
 
+    @Update
+    suspend fun updateCategory(category: CategoryEntity)
+
     @Query("SELECT * FROM user_profiles LIMIT 1")
     fun observeUserProfile(): Flow<UserProfileEntity?>
 
@@ -227,6 +230,9 @@ interface CustodyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCustodyPerson(person: CustodyPersonEntity)
 
+    @Update
+    suspend fun updateCustodyPerson(person: CustodyPersonEntity)
+
     @Query("SELECT * FROM custody_transactions ORDER BY date DESC, createdAt DESC")
     fun observeCustodyTransactions(): Flow<List<CustodyTransactionEntity>>
 
@@ -247,6 +253,9 @@ interface SavingsBudgetDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSavingsGoal(goal: SavingsGoalEntity)
+
+    @Update
+    suspend fun updateSavingsGoal(goal: SavingsGoalEntity)
 
     @Query("DELETE FROM savings_goals WHERE id = :goalId")
     suspend fun deleteSavingsGoal(goalId: String)
@@ -269,6 +278,9 @@ interface SavingsBudgetDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBudget(budget: BudgetEntity)
 
+    @Update
+    suspend fun updateBudget(budget: BudgetEntity)
+
     @Query("DELETE FROM budgets WHERE id = :budgetId")
     suspend fun deleteBudget(budgetId: String)
 
@@ -286,6 +298,9 @@ interface GovernanceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReminder(reminder: ReminderEntity)
+
+    @Update
+    suspend fun updateReminder(reminder: ReminderEntity)
 
     @Query("UPDATE reminders SET status = :status, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updateReminderStatus(id: String, status: String, updatedAt: Long)
@@ -311,6 +326,9 @@ interface GovernanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSyncEvent(event: SyncQueueEntity)
 
+    @Query("UPDATE sync_queue SET syncStatus = 'SYNCED' WHERE syncStatus != 'SYNCED'")
+    suspend fun markAllSynced()
+
     @Query("SELECT * FROM backup_records ORDER BY backupDate DESC")
     fun observeBackupRecords(): Flow<List<BackupRecordEntity>>
 
@@ -322,6 +340,9 @@ interface GovernanceDao {
 
     @Query("SELECT * FROM recurring_rules ORDER BY nextDate ASC")
     fun observeRecurringRules(): Flow<List<RecurringRuleEntity>>
+
+    @Query("SELECT * FROM recurring_rules")
+    suspend fun getAllRecurringRules(): List<RecurringRuleEntity>
 
     @Query("SELECT * FROM recurring_rules WHERE isActive = 1 AND nextDate <= :now ORDER BY nextDate ASC")
     suspend fun getDueRecurringRules(now: Long): List<RecurringRuleEntity>

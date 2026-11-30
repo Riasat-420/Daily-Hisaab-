@@ -73,6 +73,14 @@ data class LoanPaymentRequest(
     val paymentDate: Long = System.currentTimeMillis()
 )
 
+data class EditLoanRequest(
+    val loanId: String,
+    val personName: String,
+    val principalMinor: Long,
+    val dueDate: Long? = null,
+    val notes: String? = null
+)
+
 data class BalanceAdjustmentRequest(
     val accountId: String,
     val actualBalanceMinor: Long,
@@ -177,7 +185,10 @@ data class CurrencyTotals(
     val totalCustodyPersonalUseMinor: Long,
     val availablePersonalMinor: Long,
     val monthlyIncomeMinor: Long,
-    val monthlyExpenseMinor: Long
+    val monthlyExpenseMinor: Long,
+    val allTimeIncomeMinor: Long = 0L,
+    val allTimeExpenseMinor: Long = 0L,
+    val availableCurrencies: List<String> = emptyList()
 )
 
 data class CategoryBreakdownItem(

@@ -263,6 +263,7 @@ class DailyHisabRepository(
 
     /**
      * Multi-currency-safe dashboard totals for the active base currency (never mixes currencies).
+     * Automatically falls back to the first available account currency if no accounts exist in the selected base currency.
      */
     fun observeDashboardTotals(currencyCodeFlow: Flow<String>): Flow<CurrencyTotals> = combine(
         currencyCodeFlow,
@@ -270,34 +271,46 @@ class DailyHisabRepository(
         custodySummaries,
         transactionsWithDetails
     ) { currency, accounts, custodies, txs ->
-        val currencyAccounts = accounts.filter { it.account.currencyCode == currency }
+        val availableCurrencies = accounts.map { it.account.currencyCode }.distinct()
+        val effectiveCurrency = when {
+            accounts.any { it.account.currencyCode == currency } -> currency
+            availableCurrencies.isNotEmpty() -> availableCurrencies.first()
+            else -> currency
+        }
+
+        val currencyAccounts = accounts.filter { it.account.currencyCode == effectiveCurrency }
         val totalActual = currencyAccounts.sumOf { it.actualBalanceMinor }
         val totalReserved = currencyAccounts.sumOf { it.reservedForGoalsMinor }
 
-        val currencyCustodies = custodies.filter { it.person.currencyCode == currency }
+        val currencyCustodies = custodies.filter { it.person.currencyCode == effectiveCurrency }
         val totalCustodyHeld = currencyCustodies.sumOf { it.physicallyHeldMinor }
         val totalCustodyPersonalUse = currencyCustodies.sumOf { it.temporaryPersonalUseMinor }
 
         val availablePersonal = totalActual - totalReserved - totalCustodyHeld
 
-        val monthStart = startOfCurrentMonthMillis()
-        val monthlyTxs = txs.filter {
-            it.transaction.currencyCode == currency &&
-                it.transaction.status == "POSTED" &&
-                it.transaction.transactionDate >= monthStart
+        val postedCurrencyTxs = txs.filter {
+            it.transaction.currencyCode == effectiveCurrency &&
+                it.transaction.status == "POSTED"
         }
+        val monthStart = startOfCurrentMonthMillis()
+        val monthlyTxs = postedCurrencyTxs.filter { it.transaction.transactionDate >= monthStart }
         val monthlyIncome = monthlyTxs.filter { it.transaction.type == "INCOME" }.sumOf { it.primaryAmountMinor }
         val monthlyExpense = monthlyTxs.filter { it.transaction.type == "EXPENSE" }.sumOf { it.primaryAmountMinor }
+        val allTimeIncome = postedCurrencyTxs.filter { it.transaction.type == "INCOME" }.sumOf { it.primaryAmountMinor }
+        val allTimeExpense = postedCurrencyTxs.filter { it.transaction.type == "EXPENSE" }.sumOf { it.primaryAmountMinor }
 
         CurrencyTotals(
-            currencyCode = currency,
+            currencyCode = effectiveCurrency,
             totalActualCashMinor = totalActual,
             totalReservedForGoalsMinor = totalReserved,
             totalCustodyPhysicallyHeldMinor = totalCustodyHeld,
             totalCustodyPersonalUseMinor = totalCustodyPersonalUse,
             availablePersonalMinor = availablePersonal,
             monthlyIncomeMinor = monthlyIncome,
-            monthlyExpenseMinor = monthlyExpense
+            monthlyExpenseMinor = monthlyExpense,
+            allTimeIncomeMinor = allTimeIncome,
+            allTimeExpenseMinor = allTimeExpense,
+            availableCurrencies = availableCurrencies
         )
     }
 
@@ -306,12 +319,18 @@ class DailyHisabRepository(
      */
     fun observeReportSummary(currencyCodeFlow: Flow<String>): Flow<FinancialReportSummary> = combine(
         currencyCodeFlow,
+        accountSummaries,
         transactionsWithDetails,
         loanSummaries,
         custodySummaries
-    ) { currency, txs, loans, custodies ->
+    ) { currency, accounts, txs, loans, custodies ->
+        val effectiveCurrency = when {
+            accounts.any { it.account.currencyCode == currency } -> currency
+            accounts.isNotEmpty() -> accounts.first().account.currencyCode
+            else -> currency
+        }
         val postedCurrencyTxs = txs.filter {
-            it.transaction.currencyCode == currency && it.transaction.status == "POSTED"
+            it.transaction.currencyCode == effectiveCurrency && it.transaction.status == "POSTED"
         }
         val monthStart = startOfCurrentMonthMillis()
         val thisMonthTxs = postedCurrencyTxs.filter { it.transaction.transactionDate >= monthStart }
@@ -358,17 +377,17 @@ class DailyHisabRepository(
         }
 
         val borrowedRemaining = loans
-            .filter { it.loan.currencyCode == currency && it.loan.direction == "BORROWED" }
+            .filter { it.loan.currencyCode == effectiveCurrency && it.loan.direction == "BORROWED" }
             .sumOf { it.remainingPrincipalMinor }
         val lentRemaining = loans
-            .filter { it.loan.currencyCode == currency && it.loan.direction == "LENT" }
+            .filter { it.loan.currencyCode == effectiveCurrency && it.loan.direction == "LENT" }
             .sumOf { it.remainingPrincipalMinor }
         val custodyLiability = custodies
-            .filter { it.person.currencyCode == currency }
+            .filter { it.person.currencyCode == effectiveCurrency }
             .sumOf { it.custodyLiabilityMinor }
 
         FinancialReportSummary(
-            currencyCode = currency,
+            currencyCode = effectiveCurrency,
             monthlyIncomeMinor = monthlyIncome,
             monthlyExpenseMinor = monthlyExpense,
             netCashflowMinor = monthlyIncome - monthlyExpense,

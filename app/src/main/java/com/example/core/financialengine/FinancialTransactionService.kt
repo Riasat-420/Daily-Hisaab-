@@ -39,8 +39,10 @@ interface FinancialTransactionService {
     suspend fun borrowMoney(request: BorrowRequest): Result<TransactionEntity>
     suspend fun lendMoney(request: LendRequest): Result<TransactionEntity>
     suspend fun repayLoan(request: LoanPaymentRequest): Result<TransactionEntity>
+    suspend fun updateLoan(request: EditLoanRequest): Result<LoanEntity>
     suspend fun adjustBalance(request: BalanceAdjustmentRequest): Result<TransactionEntity>
     suspend fun createCustodyPerson(name: String, contactRef: String?, currencyCode: String, notes: String?): Result<CustodyPersonEntity>
+    suspend fun updateCustodyPerson(personId: String, name: String, contactRef: String?, notes: String?): Result<CustodyPersonEntity>
     suspend fun recordCustodyOperation(request: CustodyOperationRequest): Result<TransactionEntity>
     suspend fun createSavingsGoal(name: String, targetMinor: Long, currencyCode: String): Result<SavingsGoalEntity>
     suspend fun recordGoalAllocation(request: GoalAllocationRequest): Result<GoalAllocationEntity>
@@ -613,6 +615,74 @@ class DefaultFinancialTransactionService(
         }
     }
 
+    override suspend fun updateLoan(request: EditLoanRequest): Result<LoanEntity> = runCatching {
+        val trimmedName = request.personName.trim()
+        require(trimmedName.isNotBlank()) { "Person name is required" }
+        require(request.principalMinor > 0L) { "Loan principal must be positive" }
+        db.withTransaction {
+            val loan = db.loanDao().getLoanById(request.loanId) ?: error("Loan not found")
+            val existingPayments = db.loanDao().getPaymentsForLoan(loan.id)
+            val paidPrincipal = existingPayments.sumOf { it.principalAmountMinor }
+            require(request.principalMinor >= paidPrincipal) {
+                "Principal cannot be less than already repaid principal"
+            }
+
+            val now = System.currentTimeMillis()
+            val delta = request.principalMinor - loan.principalMinor
+            if (delta != 0L) {
+                val absDelta = abs(delta)
+                val tx = buildTransaction(
+                    type = "LOAN_ADJUSTMENT",
+                    categoryId = null,
+                    description = "Adjusted ${loan.direction.lowercase()} loan for $trimmedName",
+                    transactionDate = now,
+                    currencyCode = loan.currencyCode
+                )
+                val entries = when {
+                    loan.direction == "BORROWED" && delta > 0L -> listOf(
+                        LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = absDelta, creditMinor = 0L),
+                        LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_LIABILITY, debitMinor = 0L, creditMinor = absDelta)
+                    )
+                    loan.direction == "BORROWED" && delta < 0L -> listOf(
+                        LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_LIABILITY, debitMinor = absDelta, creditMinor = 0L),
+                        LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = 0L, creditMinor = absDelta)
+                    )
+                    loan.direction == "LENT" && delta > 0L -> listOf(
+                        LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_RECEIVABLE, debitMinor = absDelta, creditMinor = 0L),
+                        LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = 0L, creditMinor = absDelta)
+                    )
+                    else -> listOf(
+                        LedgerEntryEntity(newId(), tx.id, loan.accountId, debitMinor = absDelta, creditMinor = 0L),
+                        LedgerEntryEntity(newId(), tx.id, DailyHisabDatabase.SYS_LOAN_RECEIVABLE, debitMinor = 0L, creditMinor = absDelta)
+                    )
+                }
+                postBalancedTransaction(tx, entries, "LOAN_ADJUSTMENT", "Updated loan principal for $trimmedName")
+            }
+
+            val updatedLoan = loan.copy(
+                personName = trimmedName,
+                principalMinor = request.principalMinor,
+                dueDate = request.dueDate,
+                notes = request.notes?.trim()?.ifEmpty { null },
+                status = if (request.principalMinor == paidPrincipal) "SETTLED" else "ACTIVE",
+                updatedAt = now,
+                syncStatus = "PENDING"
+            )
+            db.loanDao().updateLoan(updatedLoan)
+            logAudit(
+                entityType = "LOAN",
+                entityId = loan.id,
+                action = "UPDATE",
+                summary = "Edited loan for $trimmedName",
+                previousMinor = loan.principalMinor,
+                newMinor = request.principalMinor,
+                differenceMinor = delta
+            )
+            enqueueSync("LOAN", loan.id, "UPDATE")
+            updatedLoan
+        }
+    }
+
     override suspend fun adjustBalance(request: BalanceAdjustmentRequest): Result<TransactionEntity> = runCatching {
         require(request.reason.isNotBlank()) { "A reconciliation reason is mandatory for balance adjustments" }
         db.withTransaction {
@@ -684,6 +754,31 @@ class DefaultFinancialTransactionService(
             enqueueSync("CUSTODY_PERSON", person.id, "INSERT")
         }
         person
+    }
+
+    override suspend fun updateCustodyPerson(
+        personId: String,
+        name: String,
+        contactRef: String?,
+        notes: String?
+    ): Result<CustodyPersonEntity> = runCatching {
+        val trimmedName = name.trim()
+        require(trimmedName.isNotBlank()) { "Person name is required" }
+        db.withTransaction {
+            val existing = db.custodyDao().getCustodyPersonById(personId) ?: error("Custody person not found")
+            val now = System.currentTimeMillis()
+            val updated = existing.copy(
+                name = trimmedName,
+                contactReference = contactRef?.trim()?.ifEmpty { null },
+                notes = notes?.trim()?.ifEmpty { null },
+                updatedAt = now,
+                syncStatus = "PENDING"
+            )
+            db.custodyDao().updateCustodyPerson(updated)
+            logAudit("CUSTODY_PERSON", updated.id, "UPDATE", "Updated custody (Amanat) record for ${updated.name}")
+            enqueueSync("CUSTODY_PERSON", updated.id, "UPDATE")
+            updated
+        }
     }
 
     override suspend fun recordCustodyOperation(request: CustodyOperationRequest): Result<TransactionEntity> = runCatching {

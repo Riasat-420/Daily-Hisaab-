@@ -62,6 +62,7 @@ fun MoreHubScreen(
     auditLogs: List<AuditLogEntity>,
     syncQueue: List<SyncQueueEntity>,
     backupRecords: List<BackupRecordEntity>,
+    cloudSyncBridge: CloudSyncUiBridge,
     onCreateRecurringRule: (RecurringRuleRequest) -> Unit,
     onToggleRecurringRule: (String, Boolean) -> Unit,
     onDeleteRecurringRule: (String) -> Unit,
@@ -114,13 +115,15 @@ fun MoreHubScreen(
         )
         MoreSubScreen.BACKUP -> BackupScreen(
             backupRecords = backupRecords,
+            cloudSyncBridge = cloudSyncBridge,
             onExportBackup = onExportBackup,
             onRestoreBackup = onRestoreBackup,
             onBack = { onNavigateSubScreen(MoreSubScreen.HUB) }
         )
         MoreSubScreen.SETTINGS -> SettingsScreen(
             prefs = prefs,
-            pendingSyncCount = syncQueue.size,
+            cloudSyncBridge = cloudSyncBridge,
+            pendingSyncCount = syncQueue.count { it.syncStatus != "SYNCED" },
             onLanguageChange = onLanguageChange,
             onThemeChange = onThemeChange,
             onCurrencyChange = onCurrencyChange,
@@ -144,6 +147,12 @@ fun MoreHubScreen(
                         text = strings.moreTitle,
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                item {
+                    CloudStatusCompactBanner(
+                        bridge = cloudSyncBridge,
+                        onClick = { onNavigateSubScreen(MoreSubScreen.BACKUP) }
                     )
                 }
                 item {

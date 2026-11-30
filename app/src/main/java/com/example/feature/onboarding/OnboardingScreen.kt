@@ -23,10 +23,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -56,7 +59,10 @@ import com.example.core.localization.MoneyFormatter
 @Composable
 fun OnboardingScreen(
     currentLanguage: String,
+    isRestoringFromCloud: Boolean = false,
+    restoreError: String? = null,
     onLanguageSelected: (String) -> Unit,
+    onSignInAndRestore: () -> Unit = {},
     onComplete: (userName: String, language: String, currency: String, openingCashMinor: Long) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -157,6 +163,72 @@ fun OnboardingScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            // Returning User / New Phone Cloud Restore Card
+            HisabCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDownload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = strings.onboardingRestoreTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = strings.onboardingRestoreSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                restoreError?.let { err ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = onSignInAndRestore,
+                    enabled = !isRestoringFromCloud,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("onboarding_google_restore_button")
+                ) {
+                    if (isRestoringFromCloud) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(strings.restoringCloudDataLabel, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.onboardingRestoreCta, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
 
             HisabCard(modifier = Modifier.fillMaxWidth()) {

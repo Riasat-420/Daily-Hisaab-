@@ -1,5 +1,6 @@
 package com.example.feature.dashboard
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,15 +29,22 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.database.CategoryEntity
 import com.example.core.database.ReminderEntity
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.HisabCard
@@ -78,11 +87,56 @@ fun DashboardScreen(
     onSeeAllAccounts: () -> Unit,
     onSeeAllLedger: () -> Unit,
     onOpenCustody: () -> Unit,
-    onOpenReminders: () -> Unit
+    onOpenReminders: () -> Unit,
+    onSelectCurrency: (String) -> Unit = {},
+    categories: List<CategoryEntity> = emptyList()
 ) {
     val strings = LocalAppStrings.current
     val isUrdu = LocalIsUrdu.current
     val ext = LocalExtendedColors.current
+    var showAllTimeTotals by remember { mutableStateOf(false) }
+
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedSearchTypeName by rememberSaveable { mutableStateOf(HomeSearchType.ALL.name) }
+    var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val selectedSearchType = remember(selectedSearchTypeName) {
+        runCatching { HomeSearchType.valueOf(selectedSearchTypeName) }.getOrDefault(HomeSearchType.ALL)
+    }
+
+    val isSearchActive = searchQuery.isNotBlank() ||
+        selectedSearchType != HomeSearchType.ALL ||
+        selectedCategoryId != null
+
+    val clearSearchFilters: () -> Unit = {
+        searchQuery = ""
+        selectedSearchTypeName = HomeSearchType.ALL.name
+        selectedCategoryId = null
+    }
+
+    BackHandler(enabled = isSearchActive) {
+        clearSearchFilters()
+    }
+
+    val filteredEntries = remember(
+        recentTransactions,
+        searchQuery,
+        selectedSearchType,
+        selectedCategoryId,
+        strings
+    ) {
+        if (!isSearchActive) {
+            emptyList()
+        } else {
+            filterHomeCashflowEntries(
+                transactions = recentTransactions,
+                query = searchQuery,
+                selectedType = selectedSearchType,
+                selectedCategoryId = selectedCategoryId,
+                strings = strings
+            )
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -129,6 +183,55 @@ fun DashboardScreen(
             }
         }
 
+        // 1b. Home Search & Category Filter Bar
+        item(key = "home_search_bar") {
+            HomeSearchAndFilterSection(
+                searchQuery = searchQuery,
+                selectedType = selectedSearchType,
+                selectedCategoryId = selectedCategoryId,
+                categories = categories,
+                onQueryChange = { searchQuery = it },
+                onSelectType = { newType ->
+                    selectedSearchTypeName = newType.name
+                    if (selectedCategoryId != null && newType != HomeSearchType.ALL) {
+                        val catType = categories.firstOrNull { it.id == selectedCategoryId }?.type
+                        val expectedType = if (newType == HomeSearchType.INCOME) "INCOME" else "EXPENSE"
+                        if (catType != null && catType != expectedType) {
+                            selectedCategoryId = null
+                        }
+                    }
+                },
+                onSelectCategory = { selectedCategoryId = it },
+                onClearAll = clearSearchFilters
+            )
+        }
+
+        if (isSearchActive) {
+            item(key = "home_search_summary") {
+                HomeSearchResultsSummary(
+                    results = filteredEntries,
+                    fallbackCurrencyCode = totals.currencyCode,
+                    onClearFilters = clearSearchFilters
+                )
+            }
+
+            if (filteredEntries.isEmpty()) {
+                item(key = "home_search_empty") {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.SearchOff,
+                        title = strings.noMatchingEntriesTitle,
+                        subtitle = strings.noMatchingEntriesHint,
+                        modifier = Modifier.testTag("home_search_empty_state")
+                    )
+                }
+            } else {
+                items(filteredEntries, key = { "search_${it.transaction.id}" }) { item ->
+                    DashboardTransactionRow(item = item, onClick = onSeeAllLedger)
+                }
+            }
+
+            item { Spacer(Modifier.height(16.dp)) }
+        } else {
         // 2. Hero Available Personal Balance Card
         item {
             Box(
@@ -153,11 +256,41 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
-                        StatusPill(
-                            text = totals.currencyCode,
-                            containerColor = Color.White.copy(alpha = 0.16f),
-                            contentColor = Color.White
-                        )
+                        val canSwitchCurrency = totals.availableCurrencies.size > 1
+                        Surface(
+                            onClick = {
+                                if (canSwitchCurrency) {
+                                    val idx = totals.availableCurrencies.indexOf(totals.currencyCode)
+                                    val next = totals.availableCurrencies[(idx + 1) % totals.availableCurrencies.size]
+                                    onSelectCurrency(next)
+                                }
+                            },
+                            enabled = canSwitchCurrency,
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.testTag("dashboard_currency_pill")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = totals.currencyCode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                if (canSwitchCurrency) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = strings.currencySetting,
+                                        tint = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     MoneyText(
@@ -198,84 +331,112 @@ fun DashboardScreen(
             }
         }
 
-        // 3. Monthly Income & Expenses Cards
+        // 3. Income & Expenses Summary Cards (This Month / All Time toggle)
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HisabCard(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(14.dp)
+            val displayedIncome = if (showAllTimeTotals) totals.allTimeIncomeMinor else totals.monthlyIncomeMinor
+            val displayedExpense = if (showAllTimeTotals) totals.allTimeExpenseMinor else totals.monthlyExpenseMinor
+            val incomeTitle = if (showAllTimeTotals) strings.totalIncomeLabel else strings.monthlyIncome
+            val expenseTitle = if (showAllTimeTotals) strings.totalExpensesLabel else strings.monthlyExpenses
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(ext.incomeContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowDownward,
-                                contentDescription = strings.monthlyIncome,
-                                tint = ext.income,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = strings.monthlyIncome,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    MoneyText(
-                        amountMinor = totals.monthlyIncomeMinor,
-                        currencyCode = totals.currencyCode,
-                        fontSize = 18.sp,
-                        color = ext.income
+                    FilterChip(
+                        selected = !showAllTimeTotals,
+                        onClick = { showAllTimeTotals = false },
+                        label = { Text(strings.thisMonthLabel, style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.testTag("dashboard_period_month")
+                    )
+                    FilterChip(
+                        selected = showAllTimeTotals,
+                        onClick = { showAllTimeTotals = true },
+                        label = { Text(strings.allTimeLabel, style = MaterialTheme.typography.labelMedium) },
+                        modifier = Modifier.testTag("dashboard_period_all")
                     )
                 }
 
-                HisabCard(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(14.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(ext.expenseContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowUpward,
-                                contentDescription = strings.monthlyExpenses,
-                                tint = ext.expense,
-                                modifier = Modifier.size(18.dp)
+                    HisabCard(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(ext.incomeContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = incomeTitle,
+                                    tint = ext.income,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = incomeTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = strings.monthlyExpenses,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Spacer(Modifier.height(10.dp))
+                        MoneyText(
+                            amountMinor = displayedIncome,
+                            currencyCode = totals.currencyCode,
+                            fontSize = 18.sp,
+                            color = ext.income,
+                            modifier = Modifier.testTag("dashboard_income_total")
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
-                    MoneyText(
-                        amountMinor = totals.monthlyExpenseMinor,
-                        currencyCode = totals.currencyCode,
-                        fontSize = 18.sp,
-                        color = ext.expense
-                    )
+
+                    HisabCard(
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(ext.expenseContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = expenseTitle,
+                                    tint = ext.expense,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = expenseTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        MoneyText(
+                            amountMinor = displayedExpense,
+                            currencyCode = totals.currencyCode,
+                            fontSize = 18.sp,
+                            color = ext.expense,
+                            modifier = Modifier.testTag("dashboard_expense_total")
+                        )
+                    }
                 }
             }
         }
@@ -509,6 +670,7 @@ fun DashboardScreen(
         }
 
         item { Spacer(Modifier.height(16.dp)) }
+        }
     }
 }
 
@@ -590,6 +752,7 @@ private fun DashboardTransactionRow(
     item: TransactionWithDetails,
     onClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val ext = LocalExtendedColors.current
     val isUrdu = LocalIsUrdu.current
     val tx = item.transaction
@@ -609,7 +772,16 @@ private fun DashboardTransactionRow(
         else -> ext.infoContainer
     }
     val signedAmount = if (isExpense) -item.primaryAmountMinor else item.primaryAmountMinor
-    val catTitle = localizedCategoryName(tx.categoryId, tx.type.replace("_", " "))
+    val catTitle = localizedCategoryName(
+        tx.categoryId,
+        item.category?.name ?: tx.type.replace("_", " ")
+    )
+    val hasCustomDescription = !tx.description.isNullOrBlank()
+    val subtitleText = if (hasCustomDescription) {
+        "$catTitle · ${item.primaryAccountName} · ${MoneyFormatter.formatDate(tx.transactionDate, isUrdu)}"
+    } else {
+        "${item.primaryAccountName} · ${MoneyFormatter.formatDate(tx.transactionDate, isUrdu)}"
+    }
 
     HisabCard(onClick = onClick, contentPadding = PaddingValues(14.dp)) {
         Row(
@@ -637,15 +809,28 @@ private fun DashboardTransactionRow(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = tx.description?.takeIf { it.isNotBlank() } ?: catTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (tx.status == "REVERSED") {
+                        StatusPill(
+                            text = strings.reversedBadge,
+                            containerColor = ext.expenseContainer,
+                            contentColor = ext.expense
+                        )
+                    }
+                }
                 Text(
-                    text = tx.description?.takeIf { it.isNotBlank() } ?: catTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${item.primaryAccountName} · ${MoneyFormatter.formatDate(tx.transactionDate, isUrdu)}",
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

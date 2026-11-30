@@ -22,6 +22,7 @@ import com.example.core.financialengine.BorrowRequest
 import com.example.core.financialengine.BudgetSummary
 import com.example.core.financialengine.CustodyOperationRequest
 import com.example.core.financialengine.CustodyPersonSummary
+import com.example.core.financialengine.EditLoanRequest
 import com.example.core.financialengine.GoalAllocationRequest
 import com.example.core.financialengine.LendRequest
 import com.example.core.financialengine.LoanPaymentRequest
@@ -43,7 +44,9 @@ fun HisabHubScreen(
     onBorrow: (BorrowRequest) -> Unit,
     onLend: (LendRequest) -> Unit,
     onRepayLoan: (LoanPaymentRequest) -> Unit,
+    onEditLoan: (EditLoanRequest) -> Unit,
     onAddCustodyPerson: (String, String?, String, String?) -> Unit,
+    onEditCustodyPerson: (String, String, String?, String?) -> Unit,
     onRecordCustodyOp: (CustodyOperationRequest) -> Unit,
     onCreateGoal: (String, Long, String) -> Unit,
     onRecordAllocation: (GoalAllocationRequest) -> Unit,
@@ -92,13 +95,15 @@ fun HisabHubScreen(
                         accounts = accounts,
                         onBorrow = onBorrow,
                         onLend = onLend,
-                        onRepay = onRepayLoan
+                        onRepay = onRepayLoan,
+                        onEditLoan = onEditLoan
                     )
                     1 -> CustodySection(
                         custodyPeople = custodyPeople,
                         accounts = accounts,
                         defaultCurrency = defaultCurrency,
                         onAddPerson = onAddCustodyPerson,
+                        onEditPerson = onEditCustodyPerson,
                         onRecordOperation = onRecordCustodyOp
                     )
                     2 -> SavingsSection(

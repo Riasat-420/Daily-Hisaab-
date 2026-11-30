@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
@@ -25,11 +26,13 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +63,7 @@ fun CustodySection(
     accounts: List<AccountSummary>,
     defaultCurrency: String,
     onAddPerson: (name: String, contactRef: String?, currencyCode: String, notes: String?) -> Unit,
+    onEditPerson: (personId: String, name: String, contactRef: String?, notes: String?) -> Unit,
     onRecordOperation: (CustodyOperationRequest) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -67,6 +71,7 @@ fun CustodySection(
     val ext = LocalExtendedColors.current
 
     var showAddPersonDialog by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<CustodyPersonSummary?>(null) }
     var actionTarget by remember { mutableStateOf<CustodyPersonSummary?>(null) }
     var expandedPersonId by remember { mutableStateOf<String?>(null) }
 
@@ -120,15 +125,33 @@ fun CustodySection(
                                 )
                             }
                         }
-                        FilledTonalButton(
-                            onClick = { actionTarget = summary },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("custody_action_${summary.person.id}")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(strings.recordCustodyAction, style = MaterialTheme.typography.labelMedium)
+                            IconButton(
+                                onClick = { editTarget = summary },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("custody_edit_${summary.person.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = strings.editCustodyPerson,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { actionTarget = summary },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("custody_action_${summary.person.id}")
+                            ) {
+                                Icon(Icons.Rounded.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(strings.recordCustodyAction, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
 
@@ -223,6 +246,17 @@ fun CustodySection(
         )
     }
 
+    editTarget?.let { target ->
+        EditCustodyPersonDialog(
+            person = target,
+            onDismiss = { editTarget = null },
+            onSave = { name, contact, notes ->
+                onEditPerson(target.person.id, name, contact, notes)
+                editTarget = null
+            }
+        )
+    }
+
     actionTarget?.let { target ->
         val matchingAccounts = accounts.filter { it.account.currencyCode == target.person.currencyCode }
         if (matchingAccounts.isNotEmpty()) {
@@ -300,6 +334,7 @@ private fun AddCustodyPersonDialog(
     var name by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -308,7 +343,10 @@ private fun AddCustodyPersonDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        errorMessage = null
+                    },
                     label = { Text(strings.personNameLabel) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
@@ -330,13 +368,97 @@ private fun AddCustodyPersonDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) onCreate(name, contact, defaultCurrency, notes)
+                    if (name.isNotBlank()) {
+                        onCreate(name, contact, defaultCurrency, notes)
+                    } else {
+                        errorMessage = strings.personNameRequiredError
+                    }
                 }
+            ) { Text(strings.saveAction) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(strings.cancelAction) }
+        }
+    )
+}
+
+@Composable
+private fun EditCustodyPersonDialog(
+    person: CustodyPersonSummary,
+    onDismiss: () -> Unit,
+    onSave: (name: String, contactRef: String?, notes: String?) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var name by remember(person.person.id) { mutableStateOf(person.person.name) }
+    var contact by remember(person.person.id) { mutableStateOf(person.person.contactReference.orEmpty()) }
+    var notes by remember(person.person.id) { mutableStateOf(person.person.notes.orEmpty()) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(strings.editCustodyPerson) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        errorMessage = null
+                    },
+                    label = { Text(strings.personNameLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custody_edit_name_input")
+                )
+                OutlinedTextField(
+                    value = contact,
+                    onValueChange = { contact = it },
+                    label = { Text(strings.contactRefLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text(strings.notesLabel) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                errorMessage?.let { err ->
+                    Text(
+                        text = err,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(name.trim(), contact.trim().ifEmpty { null }, notes.trim().ifEmpty { null })
+                    } else {
+                        errorMessage = strings.personNameRequiredError
+                    }
+                },
+                modifier = Modifier.testTag("custody_edit_save_button")
             ) { Text(strings.saveAction) }
         },
         dismissButton = {

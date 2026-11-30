@@ -23,6 +23,7 @@ import com.example.core.financialengine.CurrencyTotals
 import com.example.core.financialengine.CustodyOperationRequest
 import com.example.core.financialengine.CustodyPersonSummary
 import com.example.core.financialengine.DefaultFinancialTransactionService
+import com.example.core.financialengine.EditLoanRequest
 import com.example.core.financialengine.ExpenseRequest
 import com.example.core.financialengine.FinancialReportSummary
 import com.example.core.financialengine.FinancialTransactionService
@@ -196,6 +197,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun completeOnboardingFromCloud(
+        userName: String,
+        languageCode: String,
+        currencyCode: String
+    ) {
+        viewModelScope.launch {
+            txService.ensureSeeded(currencyCode)
+            val existingUserAccounts = db.accountDao().getAllAccounts().filter { !it.isSystemAccount }
+            if (existingUserAccounts.isEmpty()) {
+                txService.createStarterAccounts(currencyCode, 0L)
+            }
+            prefs.completeOnboarding(userName, languageCode, currencyCode)
+        }
+    }
+
     fun createAccount(
         name: String,
         subtype: String,
@@ -251,7 +267,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addIncome(request: IncomeRequest, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             txService.addIncome(request)
-                .onSuccess { onDone() }
+                .onSuccess { tx ->
+                    if (tx.currencyCode != userPrefs.value.currencyCode) {
+                        prefs.setCurrencyCode(tx.currencyCode)
+                    }
+                    onDone()
+                }
                 .onFailure { emitMessage(it.message ?: "Could not post income") }
         }
     }
@@ -259,7 +280,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addExpense(request: ExpenseRequest, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             txService.addExpense(request)
-                .onSuccess { onDone() }
+                .onSuccess { tx ->
+                    if (tx.currencyCode != userPrefs.value.currencyCode) {
+                        prefs.setCurrencyCode(tx.currencyCode)
+                    }
+                    onDone()
+                }
                 .onFailure { emitMessage(it.message ?: "Could not post expense") }
         }
     }
@@ -304,6 +330,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateLoan(request: EditLoanRequest, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            txService.updateLoan(request)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update loan") }
+        }
+    }
+
     fun createCustodyPerson(
         name: String,
         contactRef: String?,
@@ -315,6 +349,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             txService.createCustodyPerson(name, contactRef, currencyCode, notes)
                 .onSuccess { onDone() }
                 .onFailure { emitMessage(it.message ?: "Could not add custody person") }
+        }
+    }
+
+    fun updateCustodyPerson(
+        personId: String,
+        name: String,
+        contactRef: String?,
+        notes: String?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            txService.updateCustodyPerson(personId, name, contactRef, notes)
+                .onSuccess { onDone() }
+                .onFailure { emitMessage(it.message ?: "Could not update custody person") }
         }
     }
 

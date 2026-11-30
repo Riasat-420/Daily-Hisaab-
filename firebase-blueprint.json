@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Authenticated user cloud sync metadata and preferences stored under /users/{userId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the profile owner." },
+        "displayName": { "type": "string", "description": "Display name shown in Daily Hisab." },
+        "email": { "type": "string", "description": "Optional Google account email." },
+        "languageCode": { "type": "string", "enum": ["en", "ur"] },
+        "currencyCode": { "type": "string", "description": "Primary ISO currency code (e.g. PKR, USD)." },
+        "accountCount": { "type": "integer", "description": "Total synced user accounts." },
+        "transactionCount": { "type": "integer", "description": "Total synced ledger transactions." },
+        "lastSyncedAt": { "type": "integer", "description": "Epoch milliseconds of latest completed sync." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "languageCode",
+        "currencyCode",
+        "accountCount",
+        "transactionCount",
+        "lastSyncedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudCategory": {
+      "title": "CloudCategory",
+      "description": "Synchronized income, expense, or adjustment category.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE", "ADJUSTMENT"] },
+        "iconKey": { "type": "string" },
+        "systemCategory": { "type": "boolean" },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "type",
+        "iconKey",
+        "systemCategory",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudAccount": {
+      "title": "CloudAccount",
+      "description": "Synchronized double-entry financial account document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "accountType": { "type": "string", "enum": ["ASSET", "LIABILITY", "INCOME", "EXPENSE", "EQUITY"] },
+        "subtype": { "type": "string", "enum": ["CASH", "BANK", "MOBILE_WALLET", "SAVINGS", "SYSTEM"] },
+        "currencyCode": { "type": "string" },
+        "openingBalanceMinor": { "type": "integer" },
+        "systemAccount": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "accountType",
+        "subtype",
+        "currencyCode",
+        "openingBalanceMinor",
+        "systemAccount",
+        "archived",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudTransaction": {
+      "title": "CloudTransaction",
+      "description": "Synchronized double-entry transaction with embedded balanced ledger entry maps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "description": { "type": "string" },
+        "transactionDate": { "type": "integer" },
+        "currencyCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["POSTED", "REVERSED"] },
+        "reversedTransactionId": { "type": "string" },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "accountId": { "type": "string" },
+              "debitMinor": { "type": "integer" },
+              "creditMinor": { "type": "integer" }
+            },
+            "required": ["id", "accountId", "debitMinor", "creditMinor"]
+          }
+        },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "type",
+        "transactionDate",
+        "currencyCode",
+        "status",
+        "entries",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudLoan": {
+      "title": "CloudLoan",
+      "description": "Synchronized borrowed or lent loan record with native payment history list.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "personName": { "type": "string" },
+        "direction": { "type": "string", "enum": ["BORROWED", "LENT"] },
+        "currencyCode": { "type": "string" },
+        "principalMinor": { "type": "integer" },
+        "dueDate": { "type": "integer" },
+        "notes": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SETTLED"] },
+        "accountId": { "type": "string" },
+        "initialTransactionId": { "type": "string" },
+        "payments": { "type": "array", "items": { "type": "object" } },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "personName",
+        "direction",
+        "currencyCode",
+        "principalMinor",
+        "status",
+        "accountId",
+        "initialTransactionId",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudCustodyPerson": {
+      "title": "CloudCustodyPerson",
+      "description": "Synchronized Amanat/custody contact with native custody operation history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "contactReference": { "type": "string" },
+        "currencyCode": { "type": "string" },
+        "notes": { "type": "string" },
+        "operations": { "type": "array", "items": { "type": "object" } },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "currencyCode",
+        "operations",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSavingsGoal": {
+      "title": "CloudSavingsGoal",
+      "description": "Synchronized virtual savings goal with native reserve allocations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "targetMinor": { "type": "integer" },
+        "currencyCode": { "type": "string" },
+        "targetDate": { "type": "integer" },
+        "priority": { "type": "string" },
+        "status": { "type": "string" },
+        "allocations": { "type": "array", "items": { "type": "object" } },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "targetMinor",
+        "currencyCode",
+        "priority",
+        "status",
+        "allocations",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudBudget": {
+      "title": "CloudBudget",
+      "description": "Synchronized category spending budget.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currencyCode": { "type": "string" },
+        "period": { "type": "string", "enum": ["MONTHLY", "WEEKLY"] },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "categoryId",
+        "amountMinor",
+        "currencyCode",
+        "period",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudRecurringRule": {
+      "title": "CloudRecurringRule",
+      "description": "Synchronized recurring income or expense schedule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["INCOME", "EXPENSE"] },
+        "title": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "accountId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["DAILY", "WEEKLY", "MONTHLY"] },
+        "nextDate": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "localCreatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "type",
+        "title",
+        "amountMinor",
+        "accountId",
+        "frequency",
+        "nextDate",
+        "active",
+        "localCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudReminder": {
+      "title": "CloudReminder",
+      "description": "Synchronized bill, loan, or Amanat reminder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "notes": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currencyCode": { "type": "string" },
+        "dueDate": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PENDING", "DONE"] },
+        "localCreatedAt": { "type": "integer" },
+        "localUpdatedAt": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "currencyCode",
+        "dueDate",
+        "status",
+        "localCreatedAt",
+        "localUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Owner-isolated user sync profile and metadata."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CloudCategory" },
+      "description": "Owner-isolated custom categories."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/CloudAccount" },
+      "description": "Owner-isolated double-entry accounts synced with local Room ledger."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/CloudTransaction" },
+      "description": "Owner-isolated double-entry transactions with native embedded ledger entry maps."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/CloudLoan" },
+      "description": "Owner-isolated borrowed and lent loan records with embedded payments."
+    },
+    "/users/{userId}/custody_people/{personId}": {
+      "schema": { "$ref": "#/entities/CloudCustodyPerson" },
+      "description": "Owner-isolated Amanat/custody people with embedded custody operations."
+    },
+    "/users/{userId}/savings_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/CloudSavingsGoal" },
+      "description": "Owner-isolated savings goals with embedded virtual reserve allocations."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/CloudBudget" },
+      "description": "Owner-isolated spending budgets."
+    },
+    "/users/{userId}/recurring_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/CloudRecurringRule" },
+      "description": "Owner-isolated recurring income and expense rules."
+    },
+    "/users/{userId}/reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/CloudReminder" },
+      "description": "Owner-isolated financial reminders."
+    }
+  }
+}

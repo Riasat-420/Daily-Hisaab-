@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,26 +49,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.database.DailyHisabDatabase
+import com.example.core.firebase.CloudSyncViewModel
+import com.example.core.firebase.FirebaseSyncRepository
+import com.example.core.firebase.attemptAutoSignIn
+import com.example.core.firebase.authStateFlow
+import com.example.core.firebase.onGoogleSignInClicked
+import com.example.core.firebase.signOutGoogle
 import com.example.core.localization.EnStrings
 import com.example.core.localization.LocalAppStrings
 import com.example.core.localization.LocalIsUrdu
 import com.example.core.localization.UrStrings
 import com.example.feature.accounts.AccountsScreen
 import com.example.feature.dashboard.DashboardScreen
+import com.example.feature.entry.CashflowEntryType
 import com.example.feature.entry.EntryMode
+import com.example.feature.entry.ExpenseIncomeEntryScreen
 import com.example.feature.entry.TransactionEntrySheet
 import com.example.feature.hisab.HisabHubScreen
 import com.example.feature.ledger.TransactionsScreen
+import com.example.feature.more.CloudSyncUiBridge
 import com.example.feature.more.MoreHubScreen
 import com.example.feature.more.MoreSubScreen
 import com.example.feature.onboarding.OnboardingScreen
 import com.example.feature.pin.PinLockScreen
 import com.example.feature.splash.SplashScreen
 import com.example.ui.theme.DailyHisabTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -116,9 +132,68 @@ fun DailyHisabApp(
             }
 
             if (!prefs.onboardingCompleted) {
+                val context = LocalContext.current
+                val onboardingScope = androidx.compose.runtime.rememberCoroutineScope()
+                var isRestoring by remember { mutableStateOf(false) }
+                var restoreError by remember { mutableStateOf<String?>(null) }
+
                 OnboardingScreen(
                     currentLanguage = prefs.languageCode,
+                    isRestoringFromCloud = isRestoring,
+                    restoreError = restoreError,
                     onLanguageSelected = { viewModel.setLanguage(it) },
+                    onSignInAndRestore = {
+                        if (!isRestoring) {
+                            onboardingScope.launch {
+                                isRestoring = true
+                                restoreError = null
+                                onGoogleSignInClicked(
+                                    activityContext = context,
+                                    onAuthSuccess = { user ->
+                                        onboardingScope.launch {
+                                            val appCtx = context.applicationContext
+                                            val repo = FirebaseSyncRepository(
+                                                context = appCtx,
+                                                db = DailyHisabDatabase.getInstance(appCtx)
+                                            )
+                                            val syncResult = repo.syncBidirectional(
+                                                displayName = user.displayName.orEmpty(),
+                                                email = user.email,
+                                                languageCode = prefs.languageCode,
+                                                currencyCode = prefs.currencyCode
+                                            )
+                                            isRestoring = false
+                                            syncResult
+                                                .onSuccess { summary ->
+                                                    val profile = summary.restoredProfile
+                                                    val restoredName = profile?.displayName?.takeIf { it.isNotBlank() }
+                                                        ?: user.displayName.orEmpty()
+                                                    val restoredLang = profile?.languageCode?.takeIf { it == "en" || it == "ur" }
+                                                        ?: prefs.languageCode
+                                                    val restoredCurrency = profile?.currencyCode?.takeIf { it.length in 3..5 }
+                                                        ?: prefs.currencyCode
+                                                    viewModel.completeOnboardingFromCloud(
+                                                        userName = restoredName,
+                                                        languageCode = restoredLang,
+                                                        currencyCode = restoredCurrency
+                                                    )
+                                                }
+                                                .onFailure { err ->
+                                                    restoreError = err.message ?: "Could not restore cloud data."
+                                                }
+                                        }
+                                    },
+                                    onAuthCancelled = {
+                                        isRestoring = false
+                                    },
+                                    onAuthError = { msg ->
+                                        isRestoring = false
+                                        restoreError = msg
+                                    }
+                                )
+                            }
+                        }
+                    },
                     onComplete = { name, lang, currency, openingCash ->
                         viewModel.completeOnboarding(name, lang, currency, openingCash)
                     }
@@ -164,12 +239,209 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
     var entrySheetMode by remember { mutableStateOf<EntryMode?>(null) }
     var entryPreselectedAccountId by remember { mutableStateOf<String?>(null) }
 
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val shellScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
+    }
+
+    // Observe Firebase Auth reactively; offline-first mode runs cleanly when currentUser == null.
+    val authFlow = remember { Firebase.auth.authStateFlow() }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var isSigningIn by remember { mutableStateOf(false) }
+    var isSigningOut by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    // Silent auto sign-in for returning Google users without blocking offline experience
+    LaunchedEffect(Unit) {
+        attemptAutoSignIn(context)
+    }
+
+    // Tear down Firestore listeners BEFORE revoking Firebase Auth token
+    LaunchedEffect(isSigningOut) {
+        if (isSigningOut) {
+            signOutGoogle(context)
+            isSigningOut = false
+        }
+    }
+
+    // Gate CloudSyncViewModel strictly behind key(user.uid) so zero Firestore listeners exist while signed out
+    val activeUser = if (isSigningOut) null else currentUser
+    val cloudSyncBridge: CloudSyncUiBridge = if (activeUser == null) {
+        CloudSyncUiBridge.SignedOut(
+            isSigningIn = isSigningIn,
+            authError = authError,
+            onSignInWithGoogle = {
+                if (!isSigningIn) {
+                    shellScope.launch {
+                        isSigningIn = true
+                        authError = null
+                        onGoogleSignInClicked(
+                            activityContext = context,
+                            onAuthSuccess = {
+                                isSigningIn = false
+                                authError = null
+                            },
+                            onAuthCancelled = {
+                                isSigningIn = false
+                            },
+                            onAuthError = { msg ->
+                                isSigningIn = false
+                                authError = msg
+                            }
+                        )
+                    }
+                }
+            }
+        )
+    } else {
+        key(activeUser.uid) {
+            val appContext = context.applicationContext
+            val cloudViewModel: CloudSyncViewModel = viewModel(
+                key = "cloud_sync_${activeUser.uid}",
+                factory = viewModelFactory {
+                    initializer {
+                        CloudSyncViewModel(
+                            repository = FirebaseSyncRepository(
+                                context = appContext,
+                                db = DailyHisabDatabase.getInstance(appContext)
+                            ),
+                            userId = activeUser.uid
+                        )
+                    }
+                }
+            )
+            val cloudDataState by cloudViewModel.cloudState.collectAsStateWithLifecycle()
+            val isSyncing by cloudViewModel.isSyncing.collectAsStateWithLifecycle()
+            val lastSyncResult by cloudViewModel.lastSyncResult.collectAsStateWithLifecycle()
+            val syncError by cloudViewModel.syncError.collectAsStateWithLifecycle()
+            val hasCompletedInitialSync by cloudViewModel.hasCompletedInitialSync.collectAsStateWithLifecycle()
+
+            // Compute lightweight local data fingerprint to auto-sync any local mutation in background
+            val localChangeFingerprint = remember(
+                syncQueue,
+                accounts,
+                transactions,
+                loans,
+                custodyPeople,
+                savingsGoals,
+                budgets,
+                reminders,
+                recurringRules
+            ) {
+                val pendingQueue = syncQueue.count { it.syncStatus != "SYNCED" }
+                val accStamp = accounts.sumOf { it.account.updatedAt }
+                val txStamp = transactions.sumOf { it.transaction.updatedAt }
+                val loanStamp = loans.sumOf { it.loan.updatedAt + it.payments.size }
+                val custodyStamp = custodyPeople.sumOf { it.person.updatedAt + it.transactions.size }
+                val goalStamp = savingsGoals.sumOf { it.goal.updatedAt + it.allocatedMinor }
+                val budgetStamp = budgets.sumOf { it.budget.updatedAt }
+                val remStamp = reminders.sumOf { it.updatedAt }
+                val recStamp = recurringRules.sumOf { it.nextDate + if (it.isActive) 1L else 0L }
+                "$pendingQueue|$accStamp|$txStamp|$loanStamp|$custodyStamp|$goalStamp|$budgetStamp|$remStamp|$recStamp"
+            }
+            var lastAutoSyncedFingerprint by remember(activeUser.uid) { mutableStateOf("") }
+
+            // 1. Automatic bidirectional sync immediately on sign-in / app launch
+            LaunchedEffect(activeUser.uid) {
+                cloudViewModel.syncNow(
+                    displayName = prefs.userName.ifBlank { activeUser.displayName.orEmpty() },
+                    email = activeUser.email,
+                    languageCode = prefs.languageCode,
+                    currencyCode = prefs.currencyCode,
+                    silent = true
+                ) { result ->
+                    result.onSuccess { summary ->
+                        lastAutoSyncedFingerprint = localChangeFingerprint
+                        if (summary.pulledCount > 0) {
+                            shellScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "${strings.cloudRestoredBannerMsg} (↓${summary.pulledCount})"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Debounced automatic background cloud sync whenever local data changes
+            LaunchedEffect(activeUser.uid, localChangeFingerprint, hasCompletedInitialSync) {
+                if (hasCompletedInitialSync && localChangeFingerprint != lastAutoSyncedFingerprint) {
+                    delay(1_200L)
+                    cloudViewModel.syncNow(
+                        displayName = prefs.userName.ifBlank { activeUser.displayName.orEmpty() },
+                        email = activeUser.email,
+                        languageCode = prefs.languageCode,
+                        currencyCode = prefs.currencyCode,
+                        silent = true
+                    ) { result ->
+                        if (result.isSuccess) {
+                            lastAutoSyncedFingerprint = localChangeFingerprint
+                        }
+                    }
+                }
+            }
+
+            CloudSyncUiBridge.SignedIn(
+                displayName = activeUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: prefs.userName.ifBlank { strings.appName },
+                email = activeUser.email,
+                dataState = cloudDataState,
+                isSyncing = isSyncing,
+                lastSyncResult = lastSyncResult,
+                syncError = syncError,
+                onSyncNow = {
+                    cloudViewModel.syncNow(
+                        displayName = prefs.userName.ifBlank { activeUser.displayName.orEmpty() },
+                        email = activeUser.email,
+                        languageCode = prefs.languageCode,
+                        currencyCode = prefs.currencyCode
+                    ) { result ->
+                        result.onSuccess { summary ->
+                            shellScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "${strings.cloudSyncSuccessMsg} (↑${summary.pushedCount} ↓${summary.pulledCount})"
+                                )
+                            }
+                        }
+                    }
+                },
+                onSignOut = {
+                    isSigningOut = true
+                }
+            )
+        }
+    }
+
+    val showFullEntryScreen = (entrySheetMode == EntryMode.EXPENSE || entrySheetMode == EntryMode.INCOME) &&
+        accounts.isNotEmpty()
+
+    if (showFullEntryScreen) {
+        ExpenseIncomeEntryScreen(
+            initialType = if (entrySheetMode == EntryMode.INCOME) {
+                CashflowEntryType.INCOME
+            } else {
+                CashflowEntryType.EXPENSE
+            },
+            preselectedAccountId = entryPreselectedAccountId,
+            accounts = accounts,
+            categories = categories,
+            onBack = { entrySheetMode = null },
+            onCreateCategory = { name, type, onCreated ->
+                viewModel.createCustomCategory(name, type, onCreated)
+            },
+            onSaveReceiptUri = { uri -> viewModel.saveReceiptFromUri(uri) },
+            onSubmitIncome = { req ->
+                viewModel.addIncome(req) { entrySheetMode = null }
+            },
+            onSubmitExpense = { req ->
+                viewModel.addExpense(req) { entrySheetMode = null }
+            }
+        )
+        return
     }
 
     // Handle Android system back button cleanly across tabs & subviews
@@ -318,7 +590,11 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 onOpenReminders = {
                                     moreSubScreen = MoreSubScreen.REMINDERS
                                     currentTab = MainTab.MORE
-                                }
+                                },
+                                onSelectCurrency = { code ->
+                                    viewModel.setCurrencyCode(code)
+                                },
+                                categories = categories
                             )
 
                             MainTab.ACCOUNTS -> AccountsScreen(
@@ -363,8 +639,12 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 onBorrow = { viewModel.borrowMoney(it) },
                                 onLend = { viewModel.lendMoney(it) },
                                 onRepayLoan = { viewModel.repayLoan(it) },
+                                onEditLoan = { viewModel.updateLoan(it) },
                                 onAddCustodyPerson = { n, c, cur, notes ->
                                     viewModel.createCustodyPerson(n, c, cur, notes)
+                                },
+                                onEditCustodyPerson = { id, n, c, notes ->
+                                    viewModel.updateCustodyPerson(id, n, c, notes)
                                 },
                                 onRecordCustodyOp = { viewModel.recordCustodyOperation(it) },
                                 onCreateGoal = { n, t, cur -> viewModel.createSavingsGoal(n, t, cur) },
@@ -385,6 +665,7 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
                                 auditLogs = auditLogs,
                                 syncQueue = syncQueue,
                                 backupRecords = backupRecords,
+                                cloudSyncBridge = cloudSyncBridge,
                                 onCreateRecurringRule = { viewModel.createRecurringRule(it) },
                                 onToggleRecurringRule = { id, active -> viewModel.toggleRecurringRule(id, active) },
                                 onDeleteRecurringRule = { viewModel.deleteRecurringRule(it) },
@@ -422,7 +703,7 @@ private fun DailyHisabMainShell(viewModel: MainViewModel) {
     }
 
     entrySheetMode?.let { activeMode ->
-        if (accounts.isNotEmpty()) {
+        if (accounts.isNotEmpty() && (activeMode == EntryMode.TRANSFER || activeMode == EntryMode.ADJUSTMENT)) {
             TransactionEntrySheet(
                 initialMode = activeMode,
                 preselectedAccountId = entryPreselectedAccountId,

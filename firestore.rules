@@ -1,0 +1,445 @@
+rules_version = '2';
+
+// Daily Hisab Firestore Security Rules
+// Zero-trust owner-isolated model under /users/{userId} with strict schema validation
+// covering all financial ledger modules for reinstall & cross-device persistence.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidCurrencyCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 5;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserCloudProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'languageCode', 'currencyCode',
+          'accountCount', 'transactionCount', 'lastSyncedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'email', 'languageCode', 'currencyCode',
+          'accountCount', 'transactionCount', 'lastSyncedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 120))
+        && data.languageCode in ['en', 'ur']
+        && isValidCurrencyCode(data.currencyCode)
+        && data.accountCount is int && data.accountCount >= 0 && data.accountCount <= 10000
+        && data.transactionCount is int && data.transactionCount >= 0 && data.transactionCount <= 1000000
+        && data.lastSyncedAt is int && data.lastSyncedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudCategory(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'type', 'iconKey', 'systemCategory',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'type', 'iconKey', 'systemCategory',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.type in ['INCOME', 'EXPENSE', 'ADJUSTMENT']
+        && data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40
+        && data.systemCategory is bool
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudAccount(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'accountType', 'subtype', 'currencyCode',
+          'openingBalanceMinor', 'systemAccount', 'archived',
+          'localCreatedAt', 'localUpdatedAt', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'accountType', 'subtype', 'currencyCode',
+          'openingBalanceMinor', 'systemAccount', 'archived',
+          'localCreatedAt', 'localUpdatedAt', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.accountType in ['ASSET', 'LIABILITY', 'INCOME', 'EXPENSE', 'EQUITY']
+        && data.subtype in ['CASH', 'BANK', 'MOBILE_WALLET', 'SAVINGS', 'SYSTEM']
+        && isValidCurrencyCode(data.currencyCode)
+        && data.openingBalanceMinor is int
+        && data.systemAccount is bool
+        && data.archived is bool
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && data.version is int && data.version >= 1
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudTransaction(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'type', 'transactionDate', 'currencyCode', 'status',
+          'entries', 'localCreatedAt', 'localUpdatedAt', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'type', 'categoryId', 'description', 'transactionDate', 'currencyCode',
+          'status', 'reversedTransactionId', 'entries',
+          'localCreatedAt', 'localUpdatedAt', 'version', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.transactionDate is int && data.transactionDate >= 0
+        && isValidCurrencyCode(data.currencyCode)
+        && data.status in ['POSTED', 'REVERSED']
+        && (!('reversedTransactionId' in data) || (data.reversedTransactionId is string && data.reversedTransactionId.size() >= 1 && data.reversedTransactionId.size() <= 128))
+        && data.entries is list && data.entries.size() >= 1 && data.entries.size() <= 20
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && data.version is int && data.version >= 1
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudLoan(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'personName', 'direction', 'currencyCode', 'principalMinor',
+          'status', 'accountId', 'initialTransactionId',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'personName', 'direction', 'currencyCode', 'principalMinor',
+          'dueDate', 'notes', 'status', 'accountId', 'initialTransactionId', 'payments',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120
+        && data.direction in ['BORROWED', 'LENT']
+        && isValidCurrencyCode(data.currencyCode)
+        && data.principalMinor is int && data.principalMinor > 0
+        && (!('dueDate' in data) || (data.dueDate is int && data.dueDate >= 0))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.status in ['ACTIVE', 'SETTLED']
+        && data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128
+        && data.initialTransactionId is string && data.initialTransactionId.size() >= 1 && data.initialTransactionId.size() <= 128
+        && (!('payments' in data) || (data.payments is list && data.payments.size() <= 200))
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudCustodyPerson(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'currencyCode', 'operations',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'contactReference', 'currencyCode', 'notes', 'operations',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!('contactReference' in data) || (data.contactReference is string && data.contactReference.size() <= 120))
+        && isValidCurrencyCode(data.currencyCode)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.operations is list && data.operations.size() <= 200
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudSavingsGoal(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'targetMinor', 'currencyCode', 'priority', 'status', 'allocations',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'targetMinor', 'currencyCode', 'targetDate', 'priority', 'status', 'allocations',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.targetMinor is int && data.targetMinor > 0
+        && isValidCurrencyCode(data.currencyCode)
+        && (!('targetDate' in data) || (data.targetDate is int && data.targetDate >= 0))
+        && data.priority is string && data.priority.size() >= 1 && data.priority.size() <= 20
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 20
+        && data.allocations is list && data.allocations.size() <= 200
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudBudget(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'categoryId', 'amountMinor', 'currencyCode', 'period',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'categoryId', 'amountMinor', 'currencyCode', 'period',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128
+        && data.amountMinor is int && data.amountMinor > 0
+        && isValidCurrencyCode(data.currencyCode)
+        && data.period in ['MONTHLY', 'WEEKLY']
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudRecurringRule(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'type', 'title', 'amountMinor', 'accountId',
+          'frequency', 'nextDate', 'active', 'localCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'type', 'title', 'amountMinor', 'accountId', 'categoryId',
+          'frequency', 'nextDate', 'active', 'localCreatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.type in ['INCOME', 'EXPENSE']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.amountMinor is int && data.amountMinor > 0
+        && data.accountId is string && data.accountId.size() >= 1 && data.accountId.size() <= 128
+        && (!('categoryId' in data) || (data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 128))
+        && data.frequency in ['DAILY', 'WEEKLY', 'MONTHLY']
+        && data.nextDate is int && data.nextDate >= 0
+        && data.active is bool
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudReminder(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'title', 'currencyCode', 'dueDate', 'status',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'notes', 'amountMinor', 'currencyCode', 'dueDate', 'status',
+          'localCreatedAt', 'localUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 150
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('amountMinor' in data) || (data.amountMinor is int && data.amountMinor >= 0))
+        && isValidCurrencyCode(data.currencyCode)
+        && data.dueDate is int && data.dueDate >= 0
+        && data.status in ['PENDING', 'DONE']
+        && data.localCreatedAt is int && data.localCreatedAt >= 0
+        && data.localUpdatedAt is int && data.localUpdatedAt >= 0
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Owner-Isolated Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserCloudProfile(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidUserCloudProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'languageCode', 'currencyCode',
+          'accountCount', 'transactionCount', 'lastSyncedAt', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+
+      match /categories/{categoryId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(categoryId)
+          && isValidCloudCategory(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudCategory(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'iconKey', 'systemCategory',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /accounts/{accountId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(accountId)
+          && isValidCloudAccount(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudAccount(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'accountType', 'subtype', 'currencyCode',
+            'openingBalanceMinor', 'systemAccount', 'archived',
+            'localCreatedAt', 'localUpdatedAt', 'version', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /transactions/{transactionId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(transactionId)
+          && isValidCloudTransaction(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudTransaction(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'categoryId', 'description', 'transactionDate', 'currencyCode',
+            'status', 'reversedTransactionId', 'entries',
+            'localCreatedAt', 'localUpdatedAt', 'version', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /loans/{loanId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(loanId)
+          && isValidCloudLoan(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudLoan(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'personName', 'direction', 'currencyCode', 'principalMinor',
+            'dueDate', 'notes', 'status', 'accountId', 'initialTransactionId', 'payments',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /custody_people/{personId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(personId)
+          && isValidCloudCustodyPerson(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudCustodyPerson(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'contactReference', 'currencyCode', 'notes', 'operations',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /savings_goals/{goalId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(goalId)
+          && isValidCloudSavingsGoal(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudSavingsGoal(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'targetMinor', 'currencyCode', 'targetDate', 'priority', 'status', 'allocations',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /budgets/{budgetId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(budgetId)
+          && isValidCloudBudget(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudBudget(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'categoryId', 'amountMinor', 'currencyCode', 'period',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /recurring_rules/{ruleId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(ruleId)
+          && isValidCloudRecurringRule(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudRecurringRule(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'title', 'amountMinor', 'accountId', 'categoryId',
+            'frequency', 'nextDate', 'active', 'localCreatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /reminders/{reminderId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(reminderId)
+          && isValidCloudReminder(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidCloudReminder(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'notes', 'amountMinor', 'currencyCode', 'dueDate', 'status',
+            'localCreatedAt', 'localUpdatedAt', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

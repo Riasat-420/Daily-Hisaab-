@@ -68,6 +68,7 @@ import com.example.ui.theme.LocalExtendedColors
 @Composable
 fun BackupScreen(
     backupRecords: List<BackupRecordEntity>,
+    cloudSyncBridge: CloudSyncUiBridge,
     onExportBackup: (Uri, String?) -> Unit,
     onRestoreBackup: (Uri, String?) -> Unit,
     onBack: () -> Unit
@@ -103,6 +104,10 @@ fun BackupScreen(
                 }
                 Text(strings.backupTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
+        }
+
+        item {
+            CloudSyncSectionCard(bridge = cloudSyncBridge)
         }
 
         item {
@@ -215,6 +220,7 @@ fun BackupScreen(
 @Composable
 fun SettingsScreen(
     prefs: UserPrefsState,
+    cloudSyncBridge: CloudSyncUiBridge,
     pendingSyncCount: Int = 0,
     onLanguageChange: (String) -> Unit,
     onThemeChange: (String) -> Unit,
@@ -413,8 +419,13 @@ fun SettingsScreen(
             }
         }
 
-        // Operating Mode & Local Queue Info
+        // Cloud Account & Operating Mode
         item {
+            CloudSyncSectionCard(bridge = cloudSyncBridge)
+        }
+
+        item {
+            val isCloudConnected = cloudSyncBridge is CloudSyncUiBridge.SignedIn
             HisabCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -422,9 +433,13 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(strings.operatingModeTitle, style = MaterialTheme.typography.titleSmall, color = ext.income)
                         Text(
-                            text = strings.operatingModeDetail,
+                            text = if (isCloudConnected) strings.operatingModeCloudTitle else strings.operatingModeTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ext.income
+                        )
+                        Text(
+                            text = if (isCloudConnected) strings.operatingModeCloudDetail else strings.operatingModeDetail,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
